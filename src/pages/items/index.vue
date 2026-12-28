@@ -213,7 +213,7 @@ function saveEdit() {
 .bbs-item { min-width: 0; padding: 20px 0 24px; border-top: .5px solid var(--bbs-line); }
 .bbs-item-head { display: flex; align-items: flex-start; gap: 10px; }
 .bbs-item-main { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-.bbs-item-name { min-width: 0; font: 600 21px/1.5 var(--bbs-font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
+.bbs-item-name { min-width: 0; font: 600 var(--bbs-fs-name)/1.5 var(--bbs-font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
 .bbs-item-qty { flex-shrink: 0; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--bbs-ink-muted); }
 .bbs-item-acts { display: inline-flex; flex-shrink: 0; gap: 2px; margin: -2px -10px 0 0; }
 .bbs-item-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 13px; color: var(--bbs-ink-muted); }

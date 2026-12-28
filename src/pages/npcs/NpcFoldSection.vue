@@ -37,5 +37,5 @@ const emit = defineEmits<{ (e: 'toggle'): void }>();
 </template>
 
 <style scoped>
-.bbs-life-title { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
+.bbs-life-title { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
 </style>

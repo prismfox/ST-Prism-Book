@@ -48,6 +48,14 @@
   .prism-settings .bbs-exclude-chip-x { width: 40px; height: 40px; }
 }
 
+/* —— 导出、导入一行一项：左侧名称，右侧按钮（换设备、设置备份） —— */
+.prism-settings .bbs-backup-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+.prism-settings .bbs-backup-row:first-child { padding-top: 4px; }
+.prism-settings .bbs-backup-row + .bbs-backup-row { border-top: .5px solid var(--bbs-line); }
+.prism-settings .bbs-backup-row:last-of-type { padding-bottom: 0; }
+.prism-settings .bbs-backup-row > * { flex: 0 0 auto; }
+@media (max-width: 640px) { .prism-settings .bbs-backup-row { flex-direction: column; align-items: stretch; gap: 10px; } }
+
 /* —— 停用状态：控件停用时同一行的标签改为次要色（停用输入框的写法由 base.css 的 .bbs-input:disabled 提供），
    不降整体透明度，保证文字对比度。 —— */
 .prism-settings :is(.bbs-switch-row, .bbs-num-row):has(> :disabled) > .bbs-field-label { color: var(--bbs-ink-muted); }

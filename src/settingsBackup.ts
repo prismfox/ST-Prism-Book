@@ -185,10 +185,10 @@ export function downloadSettingsBackup(now = new Date(), mode: BackupMode = 'sha
 
 export type ParseResult = { ok: true; backup: SettingsBackup } | { ok: false; error: string };
 
-/** 解析并校验导入文件。 */
-export function parseSettingsBackup(text: string): ParseResult {
+/** 解析并校验导入文件。maxBytes：换设备的备份包里自己写进去的设置不限大小。 */
+export function parseSettingsBackup(text: string, maxBytes = MAX_FILE_BYTES): ParseResult {
   const how = '请在「设置 → 数据与迁移 → 设置备份」中导出分享版或自用版，再选择得到的 .json 文件。';
-  if (text.length > MAX_FILE_BYTES) return { ok: false, error: '导入失败：文件超过 2 MB，不是设置备份文件。' + how };
+  if (text.length > maxBytes) return { ok: false, error: '导入失败：文件超过 2 MB，不是设置备份文件。' + how };
   let data: unknown;
   try { data = JSON.parse(text); } catch { return { ok: false, error: '导入失败：文件不是有效的 JSON。' + how }; }
   if (!isRecord(data) || data.format !== BACKUP_FORMAT) return { ok: false, error: '导入失败：这不是棱镜宝书的设置备份文件。' + how };

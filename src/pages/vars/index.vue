@@ -341,7 +341,7 @@ function applyImport() {
 .bbs-var-state, .bbs-var-template { min-width: 0; }
 .bbs-var-blockhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .bbs-var-section-title { display: flex; align-items: center; min-width: 0; }
-.bbs-var-sub { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
+.bbs-var-sub { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
 /* 只读的值：一块纸面，按内容撑高，太长时在里面滚 */
 .bbs-json-view { width: 100%; min-width: 0; max-height: 50vh; margin: 0; padding: 18px 20px; overflow: auto; border-radius: 16px; background: var(--bbs-surface); color: var(--bbs-ink-soft); font: 13px/1.85 var(--bbs-font-mono); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bbs-json-view:focus-visible { outline: 2px solid var(--bbs-accent); outline-offset: 3px; }

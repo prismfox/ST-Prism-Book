@@ -142,13 +142,7 @@ function confirmImport() {
 </template>
 
 <style scoped>
-.bbs-backup-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
-.bbs-backup-row:first-child { padding-top: 4px; }
-.bbs-backup-row + .bbs-backup-row { border-top: .5px solid var(--bbs-line); }
-.bbs-backup-row:last-of-type { padding-bottom: 0; }
-.bbs-backup-row .bbs-btn { flex: 0 0 auto; }
 /* 确认框正文是一段 <p>，逐行用块级 span 排开 */
 .bbs-backup-plan-source { display: block; font-size: 13px; color: var(--bbs-ink-muted); }
 .bbs-backup-plan-line { display: block; margin-top: 6px; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .bbs-backup-row { flex-direction: column; align-items: stretch; gap: 10px; } }
 </style>

@@ -6,6 +6,7 @@ import { OUTLINE_LIMITS } from './limits';
 import { captureOutlineSource, sameOutlineChat, type OutlineSource } from './source';
 import { outlineOverflowMessage, outlineStageOverflows, renderOutlineGuidance } from './injection';
 import type { OutlineActive, OutlineContent, OutlineData, OutlineDraft } from './types';
+import { uuid } from '@/st/uuid';
 
 export const OUTLINE_DATA_KEY = 'prism_book_outline';
 export const outlineState = reactive<{
@@ -125,7 +126,7 @@ export async function saveOutlineDraft(content: OutlineContent, brief: string, e
   if (outlineState.revision !== expectedRevision) throw new Error('大纲版本已变化，请重新载入后编辑。');
   if (typeof brief !== 'string' || brief.length > 8000) throw new Error('创作要求最多8000字。');
   const next = snapshot();
-  next.draft = { id: crypto.randomUUID(), createdAt: Date.now(), sourceFloor: ctx.chat.length - 1,
+  next.draft = { id: uuid(), createdAt: Date.now(), sourceFloor: ctx.chat.length - 1,
     sourceHash: sourceHash(ctx, ctx.chat.length - 1), brief: brief.trim(), content: validateOutlineContent(content) };
   await persist(next, ctx);
 }

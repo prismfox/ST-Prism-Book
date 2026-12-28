@@ -58,7 +58,7 @@ const cardClass = computed(() => {
 /* 名字一块可换行，操作键不换行、贴右；名字只有一行时与按钮垂直居中。 */
 .bbs-npc-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
 .bbs-npc-id { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; min-height: var(--bbs-icon-btn); }
-.bbs-npc-name { min-width: 0; max-width: 100%; font: 600 21px/1.45 var(--bbs-font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
+.bbs-npc-name { min-width: 0; max-width: 100%; font: 600 var(--bbs-fs-name)/1.45 var(--bbs-font-reading); letter-spacing: .02em; overflow-wrap: anywhere; }
 .bbs-protagonist .bbs-npc-name { font-size: 26px; }
 .bbs-npc.is-absent .bbs-npc-name { color: var(--bbs-ink-soft); }
 .bbs-npc-chips { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }

@@ -581,7 +581,7 @@ function importNotes() {
 /* 区块 */
 .notes-section { margin: 36px 0; }
 .notes-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 10px; }
-.notes-heading { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
+.notes-heading { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
 .notes-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--bbs-ink-muted); }
 .notes-draft { margin: 0 0 24px; padding: 16px 20px 20px; border-radius: var(--bbs-radius-lg); background: var(--bbs-surface); }
 .notes-draft .notes-text { max-height: 320px; overflow: auto; }
@@ -599,7 +599,7 @@ function importNotes() {
 .notes-tag.is-new { background: var(--bbs-accent-soft); color: var(--bbs-accent); }
 .notes-tag.is-stale { background: var(--bbs-warning-soft); color: var(--bbs-warning); }
 .notes-stale-note { margin: 4px 0 14px; }
-.notes-text { max-width: 100%; margin: 0; background: none; font: 400 16px/1.9 var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.notes-text { max-width: 100%; margin: 0; background: none; font: 400 var(--bbs-read-2)/var(--bbs-read-lh) var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .notes-record > .notes-text { padding: 2px 0 6px; }
 
 /* 要拿主意的问题：一题一块面 */

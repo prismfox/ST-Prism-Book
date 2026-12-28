@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 摘要页页脚：开场时间、导入旧总结、旧记忆兼容状态——不常用的入口收在最下面。
+ * 摘要页页脚：开场时间、换设备、导入旧总结、旧记忆兼容状态——不常用的入口收在最下面。
  * 全部重新摘要的入口在页面上方的概览中。导入旧总结第一版只接收粘贴文本 + 从 #0 起的覆盖截止楼层。
  */
 import Icon from '@/components/Icon.vue';
@@ -11,6 +11,7 @@ import { engineState, isAiFloor, syncHiddenNow } from '@/memory/engine';
 import { compatibilityState, derivedMeta, memory, recomputeDerived } from '@/memory/store';
 import { getContext } from '@/st/context';
 import { toast } from '@/st/toast';
+import { openPageSection } from '@/state/pageFocus';
 import { ref } from 'vue';
 import InitialTime from './InitialTime.vue';
 import { useSummaryPage } from './pageCtx';
@@ -105,6 +106,10 @@ page.onReset(closeImportHistory);
 <template>
   <footer class="bbs-summary-footer" aria-label="更多">
     <InitialTime />
+    <div class="bbs-disclosure-row">
+      <span>换设备<InfoTip label="换设备" text="把摘要、总结、札记和规划，连同聊天、角色卡存成一个文件，到新设备上导入。" /></span>
+      <button class="bbs-btn bbs-btn-sm" type="button" @click="openPageSection('settings', 'transfer')"><Icon name="navigate" />导出或导入</button>
+    </div>
     <div class="bbs-disclosure-row">
       <span>旧总结<InfoTip label="导入旧总结" text="使用棱镜宝书之前，写在世界书等处的剧情总结，可以作为一条总结导入。只导入文字，不生成物品、计划或角色状态。" /></span>
       <button class="bbs-btn bbs-btn-sm" type="button" :disabled="engineState.running || editingBlocked" @click="openImportHistory"><Icon name="download" />导入旧总结…</button>

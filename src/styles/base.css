@@ -352,6 +352,9 @@ textarea.bbs-modal-autogrow { resize: none; min-height: 0; max-height: 140px; ov
 .bbs-root *::-webkit-scrollbar { width: 6px; height: 6px; }
 .bbs-root *::-webkit-scrollbar-thumb { background: var(--bbs-line-strong); border-radius: 8px; }
 
+/* 平板:窗口四周少留一些 */
+@media (min-width: 641px) and (max-width: 1100px) { .bbs-overlay { padding: 18px; } }
+
 /* ============ 响应式:移动端整屏(底部抽屉式) ============ */
 @media (max-width: 640px) {
   .bbs-overlay {

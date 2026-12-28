@@ -11,6 +11,7 @@ import { noteText, parseQuestions, isNoNoteReply } from './protocol';
 import { stripThinkBlocks } from '@/memory/timeTag';
 import { buildNotesContext } from './context';
 import { memoryBudgetLimited } from './memoryDigest';
+import { uuid } from '@/st/uuid';
 /**
  * floor:最近一次生成针对的楼层(进行中或刚结束),聊天里的札记卡片据此在对应楼层显示进度和结果;
  * 生成前的检查没通过时为 null。storyBusy:正文正在生成,这期间不能生成札记。
@@ -113,7 +114,7 @@ export async function generateNotes(force=false): Promise<void> {
       return;
     }
     const text=cut ? body+cutNotice(cut) : body;
-    await addNote({id:crypto.randomUUID(),createdAt:Date.now(),floor,swipe,sourceHash:hash,floorHash:fh,text,questions:parseQuestions(text)});
+    await addNote({id:uuid(),createdAt:Date.now(),floor,swipe,sourceHash:hash,floorHash:fh,text,questions:parseQuestions(text)});
     if (own===runId && sameChat(ctx)) {
       notesRun.draft='';
       if (cut) {

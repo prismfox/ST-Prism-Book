@@ -14,6 +14,7 @@ import { renderOutlineGuidance } from './injection';
 import { OUTLINE_LIMITS } from './limits';
 import { addRefinementContext, buildDiscussionContext, discussionReply, visibleDiscussionText, type DiscussionTarget, type OutlineRefinement } from './discussionContext';
 import { DISCUSSION_LIMITS, discussionRoom, discussionState, loadOutlineDiscussion, discussionWriteIssue, appendDiscussionTurn } from './discussionStore';
+import { uuid } from '@/st/uuid';
 
 export const OUTLINE_INJECT_KEY = 'prism_book_outline_current';
 /**
@@ -226,7 +227,7 @@ async function runOutlineGeneration(brief: string, chapterCount: OutlineChapterC
     // 一键生成只建议 3～6 个阶段,模型给出其他合法数量(1～12)也照常采用;指定数量不一致时照常存为草稿,并提示。
     if (!auto && content.chapters.length !== chapterCount) warnings.unshift(`要求 ${chapterCount} 个阶段，实际 ${content.chapters.length} 个。`);
     phase = 'save';
-    const draftId = crypto.randomUUID();
+    const draftId = uuid();
     await commitGeneratedOutline({ id: draftId, createdAt: Date.now(), sourceFloor: source.floor,
       sourceHash: source.hash, brief: brief.trim(), content }, revision);
     if (own === runId && sameOutlineChat(source)) {

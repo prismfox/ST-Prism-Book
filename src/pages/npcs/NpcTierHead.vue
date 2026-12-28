@@ -28,7 +28,7 @@ defineProps<{
 
 <style scoped>
 .bbs-npc-tierhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.bbs-npc-tierhead h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
+.bbs-npc-tierhead h2 { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
 .bbs-npc-tierhead > .bbs-tip { margin-left: -1px; }
 .bbs-npc-tierwarn { padding: 2px 10px; border-radius: var(--bbs-radius-pill); background: var(--bbs-warning-soft); font-size: 12px; color: var(--bbs-warning); }
 .bbs-npc-tiermeta { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--bbs-ink-muted); }

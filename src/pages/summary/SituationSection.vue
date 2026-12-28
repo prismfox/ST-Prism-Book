@@ -426,10 +426,10 @@ page.onReset(() => {
 /* —— 眼下局势：在场的人、局面一段话、几项短的 —— */
 .bbs-focus { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .bbs-focus-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-right: 80px; }
-.bbs-focus-names { min-width: 0; font: 600 20px/1.5 var(--bbs-font-reading); letter-spacing: .02em; color: var(--bbs-ink); word-break: break-word; }
+.bbs-focus-names { min-width: 0; font: 600 calc(var(--bbs-read) + 3px)/1.5 var(--bbs-font-reading); letter-spacing: .02em; color: var(--bbs-ink); word-break: break-word; }
 .bbs-focus-names.is-empty { font-weight: 400; color: var(--bbs-ink-muted); }
 .bbs-focus-time { min-width: 0; font-size: 13px; color: var(--bbs-ink-muted); }
-.bbs-focus-situation { margin: 0; font: 400 17px/1.9 var(--bbs-font-reading); color: var(--bbs-ink); word-break: break-word; }
+.bbs-focus-situation { margin: 0; font: 400 var(--bbs-read)/var(--bbs-read-lh) var(--bbs-font-reading); color: var(--bbs-ink); word-break: break-word; }
 .bbs-focus-fields { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; }
 .bbs-focus-field { display: flex; align-items: baseline; gap: 16px; }
 .bbs-focus-field dt { flex: 0 0 auto; width: 30px; font-size: 13px; color: var(--bbs-ink-muted); }

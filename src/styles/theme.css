@@ -13,8 +13,10 @@
   --bbs-gap: 20px; --bbs-page-pad: 72px;
   --bbs-win-max-w: 1060px; --bbs-win-max-h: 88vh;
   --bbs-ease: cubic-bezier(.22,.61,.36,1); --bbs-spring: cubic-bezier(.34,1.56,.64,1); --bbs-dur: .16s;
-  /* 页头大标题（窄屏小一号）；控件与图标按钮高度（窄屏、触屏加高） */
-  --bbs-fs-page: 38px;
+  /* 页头大标题、页内小节标题、名字（窄屏、平板小一号）；控件与图标按钮高度（窄屏、触屏加高） */
+  --bbs-fs-page: 38px; --bbs-fs-section: 22px; --bbs-fs-name: 21px;
+  /* 长文字的字号和行距：摘要、总结、局势用 read，札记、世界书建议、对比用 read-2 */
+  --bbs-read: 17px; --bbs-read-lh: 1.9; --bbs-read-2: 16px;
   --bbs-control-h: 38px; --bbs-control-h-sm: 34px; --bbs-icon-btn: 36px;
   --bbs-orb-shadow: drop-shadow(0 2px 4px #11182026);
   /* 原生下拉的箭头：中灰，深浅底都看得清 */
@@ -108,7 +110,18 @@
 }
 .bbs-root[data-theme] { --bbs-bg: rgb(var(--bbs-paper)); }
 
+@media (max-width: 1100px) { .bbs-root { --bbs-page-pad: 44px; } }
 @media (max-width: 900px) { .bbs-root { --bbs-page-pad: 36px; } }
+/* 平板（竖放，和差不多宽的窗口）：字小一到两号，一行多放些字；窗口多占些屏幕 */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .bbs-root { --bbs-fs-page: 34px; --bbs-fs-section: 20px; --bbs-fs-name: 19px; --bbs-read: 15px; --bbs-read-lh: 1.8; --bbs-read-2: 15px; --bbs-win-max-h: 90vh; }
+  @supports (height: 1dvh) { .bbs-root { --bbs-win-max-h: 92dvh; } }
+}
+/* 平板横放：和电脑一样宽，长文字收小一号，窗口加高 */
+@media (min-width: 1101px) and (pointer: coarse) {
+  .bbs-root { --bbs-read: 16px; --bbs-read-lh: 1.85; }
+  @supports (height: 1dvh) { .bbs-root { --bbs-win-max-h: 92dvh; } }
+}
 @media (max-width: 640px) { .bbs-root { --bbs-page-pad: 22px; --bbs-radius-win: 26px; --bbs-fs-page: 32px; } }
 @media (max-width: 360px) { .bbs-root { --bbs-page-pad: 17px; } }
 /* 窄屏和触屏（含横屏平板）：控件与图标按钮加高，便于点按。 */

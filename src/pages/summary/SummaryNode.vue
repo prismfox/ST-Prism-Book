@@ -72,6 +72,6 @@ const sameDay = computed(() => {
 .is-child::after { content: ''; position: absolute; top: 0; bottom: 0; left: -27px; border-left: 1px solid var(--bbs-line-strong); }
 .is-child.is-deep::after { bottom: auto; height: 36px; }
 .is-nested::after { left: -21px; }
-@media (max-width: 900px) { .is-child::after { left: -17px; } .is-nested::after { left: -13px; } }
+@media (max-width: 1100px) { .is-child::after { left: -17px; } .is-nested::after { left: -13px; } }
 @media (max-width: 640px) { .bbs-text-btn { min-height: 40px; } .is-child::after { left: -13px; } .is-nested::after { left: -9px; } }
 </style>

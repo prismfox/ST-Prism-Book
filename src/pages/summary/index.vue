@@ -576,7 +576,7 @@ onUnmounted(() => {
 
 /* —— 摘要与总结：标题、估算、工具 —— */
 .bbs-reading-head { flex-wrap: wrap; gap: 12px; margin: 40px 0 4px; }
-.bbs-reading-head .bbs-title { display: inline-flex; align-items: center; font-size: 24px; font-weight: 700; }
+.bbs-reading-head .bbs-title { display: inline-flex; align-items: center; font-size: calc(var(--bbs-fs-section) + 2px); font-weight: 700; }
 .bbs-summary-heading { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
 .bbs-estimate-toggle { min-height: 34px; padding: 0 2px; border: 0; background: transparent; font-size: 13px; color: var(--bbs-ink-muted); cursor: pointer; }
 .bbs-estimate-toggle:hover { color: var(--bbs-accent); }

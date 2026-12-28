@@ -503,7 +503,7 @@ const badgeClass = (kind: string) => (kind === 'replace' || kind === 'rewrite' ?
 
 .wb-section { margin: 36px 0; }
 .wb-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 10px; }
-.wb-heading { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
+.wb-heading { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); }
 .wb-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--bbs-ink-muted); }
 /* 一次生成的建议：头上一行说明范围和整批操作，下面一条一条排 */
 .wb-batch + .wb-batch { margin-top: 26px; }

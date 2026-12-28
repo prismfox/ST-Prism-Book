@@ -25,6 +25,7 @@ import CarryoverCard from './cards/CarryoverCard.vue';
 import MigrateCard from './cards/MigrateCard.vue';
 import DataApiCard from './cards/DataApiCard.vue';
 import SettingsBackupCard from './cards/SettingsBackupCard.vue';
+import TransferCard from './cards/TransferCard.vue';
 import RestoreHiddenFloors from './RestoreHiddenFloors.vue';
 
 /* 总开关：读屏名称固定为功能名，开关状态由 aria-checked 表达，说明作为描述。 */
@@ -156,6 +157,7 @@ function goToSettingsGroup(id: string) {
             <h2 id="prism-settings-data" tabindex="-1">数据与迁移</h2>
           </header>
           <div class="prism-group-cards">
+            <TransferCard />
             <CarryoverCard />
             <MigrateCard />
             <DataApiCard />
@@ -204,7 +206,7 @@ function goToSettingsGroup(id: string) {
 .bbs-sections { display: flex; flex-direction: column; gap: 36px; min-width: 0; }
 .prism-settings-group { min-width: 0; }
 .prism-group-head { min-width: 0; margin-bottom: 10px; }
-.prism-group-head h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--bbs-ink); scroll-margin-block-start: 8px; }
+.prism-group-head h2 { margin: 0; font-size: var(--bbs-fs-section); font-weight: 700; line-height: 1.5; color: var(--bbs-ink); scroll-margin-block-start: 8px; }
 .prism-group-head h2:focus-visible { outline: 2px solid var(--bbs-accent); outline-offset: 3px; border-radius: 4px; }
 .prism-group-cards { border-radius: var(--bbs-radius-lg); background: var(--bbs-surface); }
 .prism-group-cards > * + * { border-top: .5px solid var(--bbs-line); }

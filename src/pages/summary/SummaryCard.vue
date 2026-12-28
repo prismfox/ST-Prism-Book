@@ -45,17 +45,18 @@ const name = computed(() => (props.row.imported ? '导入的旧总结' : props.r
           <span v-if="row.lite" class="bbs-summary-tag" title="批量补摘时与相邻楼层合并生成，只有摘要和时间，未记录状态">简要</span>
         </template>
         <span v-if="row.stale" class="bbs-summary-tag is-stale">待更新</span>
+        <!-- 操作键:编辑对任何层级开放(结构安全:不改 id、不断链;叶子改完向量索引自动重 embed,
+             总结不进向量库、只影响上下文注入);删除仅根行——删深层叶子会级联删整条祖先总结链。
+             电脑和手机上摆在右上角,平板上落在日期下面,把右边让给正文 -->
+        <span v-if="!plain" class="bbs-summary-acts">
+          <IconButton icon="edit" :label="`编辑${name}`" @click="ctx.openEdit(row)" />
+          <IconButton v-if="!child" icon="trash" tone="danger" :label="row.kind === 'comp' && !row.imported ? '删除总结（下层会重新显示）' : `删除${name}`" @click="ctx.onDelete(row)" />
+        </span>
       </header>
       <div class="bbs-summary-body">
         <p class="bbs-summary-text"><slot name="text">{{ row.text }}</slot></p>
         <slot />
       </div>
-      <!-- 操作键:编辑对任何层级开放(结构安全:不改 id、不断链;叶子改完向量索引自动重 embed,
-           总结不进向量库、只影响上下文注入);删除仅根行——删深层叶子会级联删整条祖先总结链 -->
-      <span v-if="!plain" class="bbs-summary-acts">
-        <IconButton icon="edit" :label="`编辑${name}`" @click="ctx.openEdit(row)" />
-        <IconButton v-if="!child" icon="trash" tone="danger" :label="row.kind === 'comp' && !row.imported ? '删除总结（下层会重新显示）' : `删除${name}`" @click="ctx.onDelete(row)" />
-      </span>
     </div>
   </article>
 </template>
@@ -71,6 +72,8 @@ const name = computed(() => (props.row.imported ? '导入的旧总结' : props.r
 
 .bbs-summary-name { font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--bbs-ink); }
 .bbs-summary-day + .bbs-summary-time { margin-top: 6px; }
+/* 起止两天太长时在连接号后面换行，不从日子中间断开 */
+.bbs-summary-day, .bbs-summary-time { word-break: keep-all; }
 /* 没有「昨天」「三天前」这类说法时，日子自己当题目 */
 .bbs-summary-day.is-alone { font-size: 15px; font-weight: 600; color: var(--bbs-ink); }
 .bbs-summary-time { color: var(--bbs-ink-soft); }
@@ -78,7 +81,7 @@ const name = computed(() => (props.row.imported ? '导入的旧总结' : props.r
 .bbs-summary-tag.is-stale { background: var(--bbs-warning-soft); color: var(--bbs-warning); }
 
 /* 正文：阅读字号与行距；换行按原文保留 */
-.bbs-summary-text { margin: 0; font: 400 17px/1.9 var(--bbs-font-reading); letter-spacing: .01em; color: var(--bbs-ink); white-space: pre-wrap; text-align: justify; text-wrap: pretty; overflow-wrap: anywhere; }
+.bbs-summary-text { margin: 0; font: 400 var(--bbs-read)/var(--bbs-read-lh) var(--bbs-font-reading); letter-spacing: .01em; color: var(--bbs-ink); white-space: pre-wrap; text-align: justify; text-wrap: pretty; overflow-wrap: anywhere; }
 .bbs-summary-card.is-stale .bbs-summary-text { color: var(--bbs-ink-muted); }
 
 /* 操作键平时不占眼睛：鼠标停在条目上、或键盘走到时才出现；触屏一直显示 */
@@ -93,9 +96,19 @@ const name = computed(() => (props.row.imported ? '导入的旧总结' : props.r
 .bbs-summary-card.is-deep::before { content: ''; position: absolute; top: 36px; bottom: 36px; left: -28px; width: 3px; background: var(--bbs-prism) 0 0 / 100% 100%; }
 .bbs-summary-card.is-white::before { background-image: var(--bbs-prism-white); }
 
-@media (max-width: 900px) and (min-width: 641px) {
-  .bbs-summary-main { grid-template-columns: 124px minmax(0,1fr); column-gap: 26px; }
-  .bbs-summary-card.is-deep::before { left: -18px; }
+/* 平板：编辑、删除跟在楼层号后面（放不下时另起一行），右边全给正文 */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .bbs-summary-card { padding: 22px 0; }
+  /* 左栏和电脑一样宽：放得下「2019年11月08日–」和「#96 - #118」加两个按钮，系统字体放大到 1.3 倍日期也不断开 */
+  .bbs-summary-main { column-gap: 24px; }
+  .bbs-summary-meta { flex-flow: row wrap; align-items: center; gap: 2px 6px; padding-top: 3px; }
+  .bbs-summary-name, .bbs-summary-day, .bbs-summary-time { flex: 1 0 100%; }
+  .bbs-summary-name { font-size: 15px; }
+  .bbs-summary-day + .bbs-summary-time { margin-top: 2px; }
+  .bbs-summary-body { padding-right: 0; }
+  .bbs-summary-acts { position: static; gap: 0; margin: -4px 0 -4px -8px; }
+  .bbs-summary-acts :deep(.bbs-icon-btn) { width: 36px; }
+  .bbs-summary-card.is-deep::before { top: 28px; bottom: 28px; left: -18px; }
 }
 /* 窄屏：日子一行，几点和楼层一行，操作键跟在右边 */
 @media (max-width: 640px) {

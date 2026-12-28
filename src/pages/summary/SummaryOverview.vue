@@ -89,6 +89,10 @@ const rebuildTitle = computed(() => {
 .bbs-overview-status.is-protected b { color: var(--bbs-warning); }
 .bbs-overview-actions { display: flex; gap: 8px; }
 
+@media (min-width: 641px) and (max-width: 1100px) {
+  .bbs-hero h1 { font-size: 42px; }
+  .bbs-hero-gap { height: 104px; }
+}
 @media (max-width: 640px) {
   .bbs-hero { padding-top: calc(var(--bbs-head-h, 64px) + 18px); }
   .bbs-hero-copy { margin-right: var(--bbs-page-pad); }

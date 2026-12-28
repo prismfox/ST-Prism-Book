@@ -8,6 +8,7 @@
 import { WB_LIMITS as L } from './limits';
 import { entryBase, entryContent, entryKeys, entryTitle, findEntry, keyForm, listEntries, occurrences } from './entries';
 import type { DroppedAction, Suggestion, SuggestionKind, WorldData, WorldEntry, WorldbookPermission } from './types';
+import { uuid } from '@/st/uuid';
 
 export class WorldbookProtocolError extends Error {}
 
@@ -194,7 +195,7 @@ function normalizeTitle(s: string): string { return s.trim().toLowerCase(); }
 export function validateActions(value: unknown, input: ValidationInput): ValidationResult {
   const actions = Array.isArray(value) ? value : isPlain(value) && Array.isArray(value.actions) ? value.actions : null;
   if (!actions) throw new WorldbookProtocolError('回复的 JSON 里没有 actions 数组。');
-  const newId = input.newId ?? (() => crypto.randomUUID());
+  const newId = input.newId ?? (() => uuid());
   const entries = listEntries(input.data);
   const suggestions: Suggestion[] = [], dropped: DroppedAction[] = [];
   const touched = new Set<number>(), flagged = new Set<number>(), titles = new Set<string>();

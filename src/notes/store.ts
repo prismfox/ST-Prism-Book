@@ -4,6 +4,7 @@ import type { STContext } from '@/st/context';
 import type { NotesData, NoteRecord, NoteDecision } from './types';
 import { extractAftertalk, parseQuestions } from './protocol';
 import { sourceHash, sameChat, floorHash } from './source';
+import { uuid } from '@/st/uuid';
 export const NOTES_DATA_KEY = 'prism_book_notes';
 export const notesState = reactive<{ records: NoteRecord[]; decisions: NoteDecision[]; issue: string; revision: number }>({ records: [], decisions: [], issue: '', revision: 0 });
 let loadedChat: STContext['chat'] | undefined, loadedId: string | undefined, protectedData = false, saving = false;
@@ -102,7 +103,7 @@ async function decide(noteId: string, questionId: string, text: string, reject: 
   if (!note || !recordIsCurrent(note) || !note.questions.some(q=>q.id===questionId)) throw new Error('这份札记已经失效，或者问题不在了；请为当前正文重新生成札记。');
   const content=text.trim(); if (!reject && (!content || content.length>4000)) throw new Error('安排要写 1–4000 字。');
   const next=snapshot(), old=next.decisions.find(d=>d.noteId===noteId && d.questionId===questionId);
-  const decision: NoteDecision={ id:old?.id??crypto.randomUUID(), noteId, questionId, text:reject ? (note.questions.find(q=>q.id===questionId)?.proposal || note.questions.find(q=>q.id===questionId)?.prompt || '') : content, status:reject?'rejected':'pending', createdAt:old?.createdAt??Date.now() };
+  const decision: NoteDecision={ id:old?.id??uuid(), noteId, questionId, text:reject ? (note.questions.find(q=>q.id===questionId)?.proposal || note.questions.find(q=>q.id===questionId)?.prompt || '') : content, status:reject?'rejected':'pending', createdAt:old?.createdAt??Date.now() };
   if (old) Object.assign(old,decision); else next.decisions.push(decision);
   // 明确取消/完成的安排不自动复活；只有再次点击确认才可重新启用。
   await persist(next,ctx);
@@ -132,7 +133,7 @@ export async function importLegacyNotes(): Promise<number> {
       if (text.length>80000) continue;
       const hash=sourceHash(ctx,floor), swipe=m.swipe_id??0, fh=floorHash(m);
       if (next.records.some(r=>r.floor===floor && r.swipe===swipe && (r.floorHash ? r.floorHash===fh : r.sourceHash===hash) && r.text===text)) continue;
-      next.records.push({id:crypto.randomUUID(),createdAt:Date.now(),floor,swipe,sourceHash:hash,floorHash:fh,text,questions:parseQuestions(text)}); count++;
+      next.records.push({id:uuid(),createdAt:Date.now(),floor,swipe,sourceHash:hash,floorHash:fh,text,questions:parseQuestions(text)}); count++;
     }
   }
   if (count) await persist(next,ctx); return count;

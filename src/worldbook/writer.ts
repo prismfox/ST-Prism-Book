@@ -13,6 +13,7 @@ import { captureChat, rangeCurrent, sameChat } from './source';
 import { KIND_LABELS, permissionBlock } from './protocol';
 import { appendText, entryBase, entryContent, entryKeys, entrySignature, entryTitle, findEntry, keyForm, listEntries, occurrences, rawKeys, sameSnapshot, snapshot } from './entries';
 import type { AppliedRecord, Suggestion, SuggestionBatch, WorldData, WorldEntry, WriteKind } from './types';
+import { uuid } from '@/st/uuid';
 
 export const writerState = reactive({ busy: false });
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -68,7 +69,7 @@ class Conflict extends Error {}
 
 function buildRecord(batch: SuggestionBatch, s: Suggestion, uid: number, title: string, before: AppliedRecord['before'], entry: WorldEntry, at: number): AppliedRecord {
   return {
-    id: crypto.randomUUID(), at, book: batch.book, batchId: batch.id, suggestionId: s.id, kind: s.kind as WriteKind, uid,
+    id: uuid(), at, book: batch.book, batchId: batch.id, suggestionId: s.id, kind: s.kind as WriteKind, uid,
     title: title.length > 200 ? title.slice(0, 199) + '…' : title, before, after: snapshot(entry), signature: entrySignature(entry), source: { ...batch.source }, undoneAt: null,
   };
 }

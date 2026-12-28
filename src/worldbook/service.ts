@@ -21,6 +21,7 @@ import { buildWorldbookContext, type BookSnapshot, type ContextStats } from './c
 import { parseWorldbookReply, WorldbookProtocolError } from './protocol';
 import { missingBookMessage, writerState } from './writer';
 import type { DroppedAction, SuggestionBatch } from './types';
+import { uuid } from '@/st/uuid';
 
 export const worldbookRun = reactive({
   busy: false,
@@ -155,7 +156,7 @@ export async function generateSuggestions(opts: { auto?: boolean } = {}): Promis
     const cursor = { floor: range.to, hash: messageHash(ctx.chat[range.to]) };
     if (!current()) { if (own === runId) worldbookRun.status = '聊天或依据的楼层已经变化，这次的结果没有采用。'; return false; }
     if (result.suggestions.length) {
-      await commitBatch({ id: crypto.randomUUID(), createdAt: Date.now(), auto, book, permission, source: range, suggestions: result.suggestions, dropped: result.dropped }, cursor);
+      await commitBatch({ id: uuid(), createdAt: Date.now(), auto, book, permission, source: range, suggestions: result.suggestions, dropped: result.dropped }, cursor);
     } else {
       await setCursor(cursor);
     }

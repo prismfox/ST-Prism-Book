@@ -110,7 +110,7 @@ function keep() {
 .prism-compare-count { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--bbs-ink-muted); }
 .prism-compare-meta { margin: 0; font-size: 13px; color: var(--bbs-ink-muted); overflow-wrap: anywhere; }
 .prism-compare-icon { margin-right: 4px; vertical-align: -0.15em; }
-.prism-compare-text { margin: 0; font: 400 16px/1.85 var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prism-compare-text { margin: 0; font: 400 var(--bbs-read-2)/1.85 var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .prism-compare-text.is-muted, .prism-compare-none { color: var(--bbs-ink-muted); }
 .prism-compare-changes { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: .5px solid var(--bbs-line); }
 .prism-compare-none { margin: 0; font-size: 13px; }

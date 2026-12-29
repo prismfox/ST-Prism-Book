@@ -89,8 +89,10 @@ const entryText = computed(() => {
 const listNote = computed(() => discussionRun.busy ? '' : discussionRun.status);
 
 watch(() => [outlineState.active?.id, outlineState.draft?.id], () => {
+  // 选中的那一份删掉了，回到默认的
+  if (target.value !== 'none' && !record.value) touchedTarget.value = false;
   if (!touchedTarget.value) target.value = outlineState.active ? 'active' : outlineState.draft ? 'draft' : 'none';
-  else if (target.value !== 'none' && !record.value) { target.value = 'none'; touchedTarget.value = false; }
+  if (!outlineState.draft && result.value?.kind === 'ready') result.value = null;
 }, { immediate: true });
 watch(record, value => { stageCount.value = value?.content.chapters.length ?? 6; }, { immediate: true });
 function pickTarget(value: DiscussionTarget) {

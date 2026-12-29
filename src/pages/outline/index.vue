@@ -2,8 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import OutlineDiscussion from './OutlineDiscussion.vue';
 import BbsSelect from '@/components/BbsSelect.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import CustomRequestFields from '@/components/CustomRequestFields.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import Icon from '@/components/Icon.vue';
 import IconButton from '@/components/IconButton.vue';
 import InfoTip from '@/components/InfoTip.vue';
 import ModalShell from '@/components/ModalShell.vue';
@@ -16,14 +18,15 @@ import { OUTLINE_LIMITS as L } from '@/outline/limits';
 import { validateOutlineContent } from '@/outline/protocol';
 import { outlineSettings, outlineSettingsIssue, resolveOutlineChannel, saveOutlineSettings } from '@/outline/settings';
 import { outlineRun, generateOutline, generateOutlineAuto, cancelOutline, discussionRun, refreshOutlineInjection } from '@/outline/service';
-import { autoAdvanceForCurrentStage, checkOutlineProgress, clearOutlineProgressResult, dismissOutlineProgress, outlineProgress, progressForCurrentStage, progressMinMessages } from '@/outline/progress';
+import { autoAdvanceForCurrentStage, checkOutlineProgress, clearOutlineProgressResult, dismissOutlineProgress, outlineProgress, progressForCurrentStage, progressMinMessages, resetOutlineProgress } from '@/outline/progress';
 import { discussionState } from '@/outline/discussionStore';
 import { outlineStageOverflows } from '@/outline/injection';
 import {
-  outlineState, saveOutlineDraft, activateOutlineDraft, setOutlineEnabled,
+  outlineState, saveOutlineDraft, activateOutlineDraft, deleteOutline, setOutlineEnabled,
   setOutlineChapter, setOutlineExitCriteria, reconfirmOutline, outlineSourceCurrent,
 } from '@/outline/store';
 import { useNotesModelCatalog } from '@/notes/modelCatalog';
+import { toast } from '@/st/toast';
 import { pageFocus, takePageFocus } from '@/state/pageFocus';
 
 type Editor = Omit<OutlineContent, 'constraints' | 'chapters'> & {
@@ -76,7 +79,7 @@ function sourceCurrent(record: OutlineDraft): boolean {
 const activeCurrent = computed(() => !!active.value && sourceCurrent(active.value));
 const draftCurrent = computed(() => !!outlineState.draft && sourceCurrent(outlineState.draft));
 
-type Confirmation = { kind: 'generate' | 'auto' | 'activate' | 'reconfirm'; revision: number; id: string | null; chat: Chat };
+type Confirmation = { kind: 'generate' | 'auto' | 'activate' | 'reconfirm' | 'delete-draft' | 'delete-active'; revision: number; id: string | null; chat: Chat };
 // 聊天快照保留原始引用，不能被深层响应式代理改变身份比较。
 const confirmation = shallowRef<Confirmation | null>(null);
 function loadEditor() {
@@ -97,6 +100,8 @@ watch(() => [outlineState.revision, outlineState.draft?.id], () => {
   const switched = !sameChat(editorChat);
   const discarded = dirty.value;
   confirmation.value = null;
+  // 草稿还是同一份（暂停、换阶段、删除规划，或又聊了几句）：没保存的修改留着，接着编辑
+  if (discarded && !switched && outlineState.draft?.id === draftId) { expectedRevision.value = outlineState.revision; return; }
   loadEditor();
   if (switched) { brief.value = ''; chapterCount.value = 6; error.value = ''; notice.value = ''; }
   if (discarded && !pending.value) notice.value = '聊天或规划已经变了，之前没保存的修改已作废，请在重新载入的草稿上编辑。';
@@ -114,7 +119,8 @@ async function runAction(action: () => Promise<void>, success: string) {
   }
   const chat = captureChat();
   pending.value = true;
-  error.value = ''; notice.value = ''; confirmation.value = null;
+  // 上次生成留下的话（「草稿已保存，确认加入计划才会生效」）到这里就过时了
+  error.value = ''; notice.value = ''; outlineRun.status = ''; confirmation.value = null;
   try { await action(); if (sameChat(chat)) notice.value = success; }
   catch (cause) { if (sameChat(chat)) error.value = errorText(cause); }
   finally { pending.value = false; }
@@ -179,7 +185,8 @@ function requestConfirmation(kind: Confirmation['kind']) {
     try { requireEditor(); } catch (cause) { error.value = errorText(cause); return; }
     if (!draftCurrent.value) { error.value = '草稿生成后剧情有变动，请核对草稿、重新保存后再加入计划。'; return; }
   }
-  confirmation.value = { kind, revision: outlineState.revision, id: kind === 'activate' ? outlineState.draft?.id ?? null : active.value?.id ?? null, chat: captureChat() };
+  const target = kind === 'activate' || kind === 'delete-draft' ? outlineState.draft : active.value;
+  confirmation.value = { kind, revision: outlineState.revision, id: target?.id ?? null, chat: captureChat() };
 }
 function validConfirmation(kind: Confirmation['kind']): Confirmation | null {
   const request = confirmation.value;
@@ -198,6 +205,35 @@ function confirmActivate() {
     if (dirty.value) throw new Error('请先保存修改，再加入计划。');
     await activateOutlineDraft(request.id!);
   }, '已加入创作规划，从第一阶段开始。');
+}
+/* —— 删除草稿、删除规划：在弹窗里确认；弹窗开着时聊天或规划变了，随 confirmation 一起作废 —— */
+const deletion = computed(() => {
+  const kind = confirmation.value?.kind;
+  if (kind === 'delete-draft' && outlineState.draft) {
+    return { kind, title: '删除草稿', text: `删除草稿「${outlineState.draft.content.title}」${dirty.value ? '和没保存的修改' : ''}，删除后无法恢复。${active.value ? '正在用的规划不受影响。' : ''}` };
+  }
+  if (kind === 'delete-active' && active.value) {
+    return { kind, title: '删除规划', text: `删除规划「${active.value.content.title}」，删除后无法恢复，正文不再按它写。${outlineState.draft ? '草稿不受影响。' : ''}` };
+  }
+  return null;
+});
+async function confirmDeletion() {
+  const kind = deletion.value?.kind;
+  if (!kind || locked.value) return;
+  const request = validConfirmation(kind);
+  if (!request?.id) return;
+  const isDraft = kind === 'delete-draft';
+  await runAction(async () => {
+    await deleteOutline(isDraft ? 'draft' : 'active', request.id!);
+    toast(isDraft ? '规划草稿已删除。' : '规划已删除。', 'success');
+    if (!isDraft) resetOutlineProgress();
+  }, '');
+  // 删除按钮跟着那一块没了：焦点移到「生成规划草稿」这一行；删草稿时页面短了一截，再把这一行滚到眼前
+  await nextTick();
+  const row = workbenchEl.value?.querySelector('summary');
+  if (error.value || !sameChat(request.chat) || !row) return;
+  if (isDraft) row.scrollIntoView({ block: 'start', behavior: 'auto' });
+  row.focus({ preventScroll: true });
 }
 function confirmReconfirm() {
   if (locked.value) return;
@@ -471,11 +507,12 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
           <div><dt>推进条件</dt><dd class="plain planner-criteria"><span>{{ currentStage.exitCriteria }}</span><IconButton icon="edit" size="sm" label="修改推进条件" :disabled="locked" @click="editCriteria(active.currentChapter)" /></dd></div>
         </dl>
       </template>
-      <div class="actions">
+      <div class="actions with-delete">
         <button v-if="currentStage && (activeCurrent || active.enabled)" type="button" class="bbs-btn" :disabled="locked" @click="toggleActive">{{ active.enabled ? '暂停规划' : '继续规划' }}</button>
         <button v-if="currentStage && !activeCurrent" type="button" class="bbs-btn" :disabled="locked" @click="requestConfirmation('reconfirm')">核对后重新启用</button>
         <button type="button" class="bbs-btn" :disabled="locked || active.currentChapter === 0" @click="moveStage(active.currentChapter - 1)">上一阶段</button>
         <button v-if="currentStage" type="button" class="bbs-btn" :disabled="locked" @click="moveStage(active.currentChapter + 1)">{{ active.currentChapter + 1 === active.content.chapters.length ? '结束规划' : '下一阶段' }}</button>
+        <button type="button" class="bbs-btn bbs-btn-danger planner-delete" :disabled="locked" @click="requestConfirmation('delete-active')"><Icon name="trash" />删除规划</button>
       </div>
       <div v-if="autoAdvanced" class="bbs-callout is-success planner-advanced" role="status">
         <p>第 {{ autoAdvanced.floor }} 楼时推进条件已满足，自动切换到第 {{ autoAdvanced.to + 1 }} 阶段「{{ autoAdvanced.title }}」。依据：{{ autoAdvanced.reason || '（未给出依据）' }}</p>
@@ -574,7 +611,7 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
       </section>
 
       <section v-if="editor" class="planner-section" aria-label="未确认的规划草稿编辑器">
-        <h3 ref="editorHeading" tabindex="-1">规划草稿 <span class="hint">{{ dirty ? '有未保存的修改' : '已保存，尚未加入计划' }}</span></h3>
+        <h3 ref="editorHeading" tabindex="-1">规划草稿 <span class="hint">{{ dirty ? '有未保存的修改' : outlineState.draft?.id === active?.id ? '已加入计划' : '已保存，尚未加入计划' }}</span></h3>
         <p v-if="!draftCurrent" class="bbs-callout is-warning">草稿生成后剧情有变动，请核对后重新保存再加入计划。</p>
         <div v-if="draftWarnings.length" class="bbs-callout is-warning" role="status">
           <p>模型的回复有 {{ draftWarnings.length }} 处不合要求，已自动调整，请核对：</p>
@@ -597,7 +634,7 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
             <label>发展方式<textarea v-model="currentEdit.approach" class="bbs-input" rows="4" :maxlength="L.approach" /></label>
             <label>推进条件<textarea v-model="currentEdit.exitCriteria" class="bbs-input" rows="3" :maxlength="L.exitCriteria" /></label>
           </div>
-          <div class="actions"><button type="button" class="bbs-btn" @click="saveDraft">保存草稿</button><button type="button" class="bbs-btn bbs-btn-primary" @click="requestConfirmation('activate')">确认加入计划</button></div>
+          <div class="actions with-delete"><button type="button" class="bbs-btn" @click="saveDraft">保存草稿</button><button type="button" class="bbs-btn bbs-btn-primary" @click="requestConfirmation('activate')">确认加入计划</button><button type="button" class="bbs-btn bbs-btn-danger planner-delete" @click="requestConfirmation('delete-draft')"><Icon name="trash" />删除草稿</button></div>
         </fieldset>
         <div v-if="confirmation?.kind === 'activate'" class="confirmation">
           <p>把这份草稿设为当前规划，从第一阶段开始{{ active ? '，替换之前确认的规划' : '' }}。</p>
@@ -633,6 +670,8 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
       </details>
     </details>
 
+    <ConfirmDialog :open="!!deletion" :title="deletion?.title ?? ''" confirm-text="删除" tone="danger" confirm-icon="trash" @update:open="confirmation = null" @confirm="confirmDeletion">{{ deletion?.text }}</ConfirmDialog>
+
     <ModalShell :open="criteriaTarget !== null" title="修改推进条件" tip="写成正文里能看到的具体结果，例如「在档案室找到与来信笔迹一致的署名」。保存后，这一阶段已有的检查结果作废。" @close="closeCriteria">
       <template v-if="criteriaStage && criteriaTarget !== null">
         <p class="bbs-modal-label">第 {{ criteriaTarget + 1 }} 阶段「{{ criteriaStage.title }}」{{ criteriaTarget === active?.currentChapter ? '（当前阶段）' : '' }}</p>
@@ -657,6 +696,7 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
 .plain { white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .outline-planner .bbs-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.planner-delete { margin-left: auto; }
 .feedback { font-size: 13.5px; color: var(--bbs-ink-soft); }
 .feedback p:empty { display: none; }
 
@@ -725,6 +765,10 @@ async function startAutoGeneration(confirmed = false, fromEmpty = false) {
 .outline-planner [tabindex="-1"]:focus-visible { outline: 2px solid var(--bbs-accent); outline-offset: 2px; }
 @media (max-width: 640px) { .planner-tune, .planner-workbench { padding-right: 16px; padding-left: 16px; } }
 @media (max-width: 480px) {
+  /* 手机上让这一行的几个按钮排得下，不把「删除」单独挤到下一行 */
+  .with-delete { gap: 6px 5px; }
+  .outline-planner .with-delete > .bbs-btn { padding-right: 11px; padding-left: 11px; }
+  .planner-delete .bbs-icon { display: none; }
   .planner-stage { grid-template-columns: minmax(0,1fr); gap: 0; }
   .planner-stage dd + dt, .planner-stage > div + div dt { margin-top: 8px; }
 }

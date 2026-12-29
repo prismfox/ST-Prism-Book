@@ -8,7 +8,7 @@
 import { createApp, reactive, watch, type App } from 'vue';
 import NotesCard from '@/components/NotesCard.vue';
 import { getContext } from '@/st/context';
-import { guardEditableArrowKeys } from '@/st/keyboard';
+import { guardEditableKeys } from '@/st/keyboard';
 import { attachSharedStyles, ensureSharedSheet, SHADOW_HOST_CLASS } from '@/st/shadowStyles';
 import { apiSettings, engineActiveHere } from '@/api/settings';
 import { notesSettings } from '@/notes/settings';
@@ -54,7 +54,7 @@ function mountFloor(idx: number): void {
   host.className = `${HOST_CLASS} ${SHADOW_HOST_CLASS}`;
   host.setAttribute('data-bbs-notes-floor', String(idx));
   const root = host.attachShadow({ mode: 'open' });
-  guardEditableArrowKeys(root);
+  guardEditableKeys(root);
   attachSharedStyles(root);
   const container = document.createElement('div');
   root.appendChild(container);

@@ -38,7 +38,7 @@ const MASTER_TIP = '停用后不再摘要和注入，也不再隐藏新的楼层
 const lineText = computed(() => {
   const { line, sourceUnreachable, oldAddress } = updateState;
   if (!line) return '酒馆连不上安装来源';
-  return `更新线路：${LINE_LABEL[line]}${sourceUnreachable ? '（酒馆连不上）' : oldAddress ? '（旧地址）' : ''}`;
+  return `更新线路：${LINE_LABEL[line]}${line === 'gitee' ? '（已停用）' : sourceUnreachable ? '（酒馆连不上）' : oldAddress ? '（旧地址）' : ''}`;
 });
 
 /* 设置目录：只在页内跳转，不改配置。 */

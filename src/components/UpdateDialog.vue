@@ -2,8 +2,8 @@
 /**
  * 更新窗口：有新版本时显示版本号和更新说明，「立即更新」后由酒馆拉取新版本并自动刷新页面；
  * 刷新后再用「更新完成」窗口列出这次更新的内容（读本机 README，见 update.ts 的 announceUpdated）。
- * 酒馆连不上安装来源时，改由「更换线路」窗口从别的线路（GitHub、码云、GitLab）重新安装；
- * 网络恢复后点「重新检查」，让酒馆再连一次安装来源，连上了就能照常更新。
+ * 酒馆连不上安装来源时，改由「更换线路」窗口从另一条线路（GitHub、GitLab）重新安装；从停用了的码云安装的也走这个窗口；
+ * 点「重新检查」让酒馆再连一次安装来源，连上了就能照常更新。另一条线路也连不上时不推荐它，只请用户重新检查。
  * 挂在 App 上，打开宝书时自动弹出一次（见 update.ts 的 showUpdateDialogOnce），设置页的「更新」也打开它。
  */
 import ModalShell from '@/components/ModalShell.vue';
@@ -15,6 +15,7 @@ import {
   closeUpdateDialog,
   closeUpdatedDialog,
   defaultSwitchTarget,
+  GITEE_LAST_VERSION,
   LINE_LABEL,
   LINE_URL,
   openSwitchDialog,
@@ -32,26 +33,32 @@ import { computed } from 'vue';
 const text = computed(() => {
   const target = LINE_LABEL[defaultSwitchTarget()];
   const source = updateState.line ? LINE_LABEL[updateState.line] : '安装来源';
+  const { mirror } = updateState;
   return {
-    switchButton: spaced(`改从${target}安装…`),
-    unreachable: spaced(`酒馆服务器连不上${source}，可以改从${target}安装，内容相同，聊天和设置不受影响。`),
-    stillUnreachable: spaced(`酒馆服务器还是连不上${source}，可以改从${target}安装。`),
+    switchButton: updateState.sourceUnreachable ? spaced(`改从${target}安装…`) : '重新安装…',
+    unreachable: spaced(mirror ? `酒馆服务器连不上${source}，可以改从${target}安装，内容相同，聊天和设置不受影响。` : `酒馆服务器这次没连上${source}，请重新检查一次。`),
+    stillUnreachable: spaced(`酒馆服务器还是连不上${source}，${mirror ? `可以改从${target}安装。` : '请过一阵再试，或在设置页最下面「更换线路…」。'}`),
     changelog: spaced(`在${siteLabel(updateState.changelogUrl)}上查看更新记录`),
   };
 });
 
-/* 更换线路窗口：除了正在用的那条都可以选；旧安装删除后没装上时三条都行。
-   从旧地址安装的，默认选同一条线路，换到它的新地址 */
+/* 更换线路窗口：除了正在用的那条都可以选，只有一条可选时不列出来。
+   从旧地址安装的，默认选同一条线路，换到它的新地址；从停用了的码云安装的，换到现在的线路。
+   拉取新版本失败的，也可以从原来的线路重新安装一次，默认选国内也连得上的 GitLab。
+   旧安装删除后没装上时三条都列：两条都连不上的，先装上码云留着的版本 */
 const switching = computed(() => {
-  const { switchTarget, line, oldAddress } = updateState;
+  const { switchTarget, line, oldAddress, offerReinstall } = updateState;
   const target = LINE_LABEL[switchTarget];
+  const retired = line === 'gitee';
   const moved = oldAddress && switchTarget === line;
   return {
-    title: oldAddress ? '安装地址换了' : '更换线路',
+    title: retired ? '码云线路停用了' : oldAddress ? '安装地址换了' : offerReinstall ? '重新安装' : '更换线路',
     cancel: oldAddress ? '以后再说' : '取消',
     options: switchChoices().map(value => ({ value, label: LINE_LABEL[value], disabled: updateState.updating })),
-    lead: spaced(moved ? `${target}的地址换了，从新地址重新安装一次，之后都从这里更新：` : `从${target}重新安装棱镜宝书，之后都从这里更新：`),
-    confirm: moved ? '重新安装' : spaced(`改用${target}`),
+    lead: spaced(switchTarget === 'gitee' ? `码云停在 v${GITEE_LAST_VERSION}，不再更新。先装上用着，以后再换线路：`
+      : retired ? `码云上不会再有新版本。从${target}重新安装一次，之后都从这里更新：`
+      : moved ? `${target}的地址换了，从新地址重新安装一次，之后都从这里更新：` : `从${target}重新安装棱镜宝书，之后都从这里更新：`),
+    confirm: switchTarget === line ? '重新安装' : spaced(`改用${target}`),
   };
 });
 
@@ -109,18 +116,19 @@ async function switchNow() {
       <button
         v-if="updateState.sourceUnreachable"
         class="bbs-btn"
+        :class="{ 'bbs-btn-primary': !updateState.mirror }"
         type="button"
         :disabled="updateState.checking || updateState.updating"
         title="让酒馆再连一次安装来源"
         @click="recheck"
       >{{ updateState.checking ? '检查中…' : '重新检查' }}</button>
       <button
-        v-if="updateState.sourceUnreachable || updateState.offerSwitch"
+        v-if="updateState.sourceUnreachable ? updateState.mirror : updateState.offerReinstall"
         class="bbs-btn"
         :class="{ 'bbs-btn-primary': updateState.sourceUnreachable }"
         type="button"
         :disabled="updateState.checking || updateState.updating"
-        @click="openSwitchDialog()"
+        @click="openSwitchDialog(updateState.offerReinstall ? 'gitlab' : undefined)"
       >{{ text.switchButton }}</button>
       <button v-if="!updateState.sourceUnreachable" class="bbs-btn bbs-btn-primary" type="button" :disabled="updateState.updating" @click="update">
         {{ updateState.updating ? '更新中…' : '立即更新' }}
@@ -128,12 +136,12 @@ async function switchNow() {
     </template>
   </ModalShell>
 
-  <ModalShell :open="updateState.switchDialogOpen" :title="switching.title" tip="GitHub、码云（国内镜像）和 GitLab 内容相同，每次发布同时更新。国内连不上 GitHub 时用码云，码云不通再用 GitLab。" :close-label="switching.cancel" @close="closeSwitchDialog">
+  <ModalShell :open="updateState.switchDialogOpen" :title="switching.title" tip="GitHub 和 GitLab 内容相同，每次发布同时更新。国内连不上 GitHub 时用 GitLab。" :close-label="switching.cancel" @close="closeSwitchDialog">
     <div class="bbs-update" aria-live="polite">
-      <SegmentedControl v-model="updateState.switchTarget" :options="switching.options" label="改用哪条线路" block />
+      <SegmentedControl v-if="switching.options.length > 1" v-model="updateState.switchTarget" :options="switching.options" label="改用哪条线路" block />
       <p class="bbs-update-lead">{{ switching.lead }}</p>
       <p class="bbs-update-url">{{ LINE_URL[updateState.switchTarget] }}</p>
-      <p class="bbs-field-hint">会先删除现有的安装目录，再下载最新版本并刷新酒馆。聊天、记忆和设置不受影响。</p>
+      <p v-if="!updateState.reinstallPending" class="bbs-field-hint">会先删除现有的安装目录，再下载最新版本并刷新酒馆。聊天、记忆和设置不受影响。</p>
       <div v-if="updateState.error" class="bbs-callout is-danger" role="alert">{{ updateState.error }}</div>
     </div>
     <template #footer>

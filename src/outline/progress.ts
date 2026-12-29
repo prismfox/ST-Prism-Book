@@ -69,7 +69,8 @@ let baseline: { key: string; aiCount: number } | null = null;
 let stageMark: { key: string; floor: number } | null = null;
 const stageKey = (ctx: STContext, active: OutlineActive) => `${ctx.getCurrentChatId?.() ?? ''}|${active.id}|${active.currentChapter}`;
 
-function resetProgress(): void {
+/** 作废正在进行的检查，清空结果（切换聊天、删除规划时）。 */
+export function resetOutlineProgress(): void {
   ++runId;
   controller?.abort();
   controller = undefined;
@@ -296,7 +297,7 @@ export function bindOutlineProgress(): void {
   const received = ctx.eventTypes.MESSAGE_RECEIVED;
   const changed = ctx.eventTypes.CHAT_CHANGED;
   if (received) ctx.eventSource.on(received, () => { try { maybeAutoCheckProgress(); } catch { /* 检查是辅助功能,失败不影响回复 */ } });
-  if (changed) ctx.eventSource.on(changed, () => { resetProgress(); baseline = null; });
+  if (changed) ctx.eventSource.on(changed, () => { resetOutlineProgress(); baseline = null; });
   watch(() => [outlineState.active?.id, outlineState.active?.currentChapter], () => {
     const now = getContext(), active = outlineState.active;
     if (now?.chat && active && active.currentChapter < active.content.chapters.length) markStage(now, active);

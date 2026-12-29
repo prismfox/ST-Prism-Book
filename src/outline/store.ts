@@ -83,10 +83,12 @@ const snapshot = (): OutlineData => ({ version: 1, draft: copy(outlineState.draf
 async function persist(next: OutlineData, ctx: STContext): Promise<void> {
   const source = captureOutlineSource(ctx), metadata = ctx.chatMetadata;
   const previous = metadata[OUTLINE_DATA_KEY], previousFingerprint = storedFingerprint;
-  const written = copy(next), writtenFingerprint = fingerprint(written);
+  // 草稿和规划都没有了（都删除后）就不留空壳，和从没做过规划的聊天一样。
+  const written = next.draft || next.active ? copy(next) : undefined, writtenFingerprint = fingerprint(written);
+  const put = (value: unknown) => { if (value === undefined) delete metadata[OUTLINE_DATA_KEY]; else metadata[OUTLINE_DATA_KEY] = value; };
   let committed = false;
   outlineState.saving = true;
-  metadata[OUTLINE_DATA_KEY] = written;
+  put(written);
   // 状态尚未提交时，禁用当前注入，防止生成读取未持久化的启用决定。
   try {
     await ctx.saveMetadata();
@@ -101,7 +103,7 @@ async function persist(next: OutlineData, ctx: STContext): Promise<void> {
   } catch (error) {
     // 仅恢复自己写入的那份对象；不覆盖新聊天或并发写入者。
     if (!committed && metadata[OUTLINE_DATA_KEY] === written && fingerprint(written) === writtenFingerprint) {
-      if (previous === undefined) delete metadata[OUTLINE_DATA_KEY]; else metadata[OUTLINE_DATA_KEY] = previous;
+      put(previous);
       if (sameOutlineChat(source)) {
         storedFingerprint = previousFingerprint;
         outlineState.issue = '大纲保存失败，已有大纲保持不变，请重试。';
@@ -139,6 +141,13 @@ export async function activateOutlineDraft(expectedDraftId: string): Promise<voi
   if (overflow.length) throw new Error(outlineOverflowMessage(overflow));
   const next = snapshot(); next.active = { ...copy(draft), currentChapter: 0, enabled: true };
   renderOutlineGuidance(next.active);
+  await persist(next, ctx);
+}
+/** 删除草稿或已确认的规划，另一份不动。expectedId 是确认时看到的那一份，之后换成了别的就不删；参考的正文改过的也能删。 */
+export async function deleteOutline(kind: 'draft' | 'active', expectedId: string): Promise<void> {
+  const ctx = editable();
+  if (outlineState[kind]?.id !== expectedId) throw new Error(`${kind === 'draft' ? '草稿' : '规划'}已经变了，请核对后再删除。`);
+  const next = snapshot(); next[kind] = null;
   await persist(next, ctx);
 }
 export async function setOutlineEnabled(enabled: boolean): Promise<void> {

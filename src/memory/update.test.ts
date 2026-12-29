@@ -47,8 +47,10 @@ const FETCH_ERROR = `Server Error: fatal: unable to access '${REPO_URL}/': Faile
 /** TT 酒馆连不上安装来源时检查接口回的报错:原因加上它没连上的那个请求地址(仓库地址后面跟着 /info/refs) */
 const TT_FETCH_ERROR = '连接目标服务失败：当前网络、VPN、代理或接口地址可能暂时不可用。 (https://github.com/prismfox/ST-Prism-Book/info/refs)';
 const TT_GITEE_ERROR = TT_FETCH_ERROR.replace('https://github.com/prismfox/ST-Prism-Book', GITEE_URL);
+const TT_GITLAB_ERROR = TT_FETCH_ERROR.replace('https://github.com/prismfox/ST-Prism-Book', GITLAB_URL);
 /** TT 酒馆装扩展不带登录信息,对方要求登录时报的错,里面没有地址 */
 const TT_LOGIN_ERROR = "Failed to prepare Git fetch: No credentials were returned at all as if the credential helper isn't functioning unknowingly";
+const GITLAB_ERROR = `fatal: unable to access '${GITLAB_URL}.git/': Could not resolve host: gitlab.com`;
 const UNREACHABLE_KEY = 'bbs.update.hostUnreachable';
 const LINE_KEY = 'bbs.update.line';
 
@@ -67,10 +69,8 @@ interface Routes {
   installStatus?: number;
   /** GitHub 上的文件；为 null 时模拟连不上 GitHub */
   raw?: Record<string, string> | null;
-  /** 码云接口能读到的文件；不填或为 null 时模拟连不上 */
-  gitee?: Record<string, string> | null;
-  /** GitLab 接口能读到的文件；不填或为 null 时模拟连不上 */
-  gitlab?: Record<string, string> | null;
+  /** GitLab 接口能读到的文件；不填或为 null 时模拟连不上；填数字时一律返回这个状态码（429 是这个 IP 的访问次数用完了） */
+  gitlab?: Record<string, string> | number | null;
   /** jsDelivr 上的文件；不填或为 null 时模拟连不上 */
   jsdelivr?: Record<string, string> | null;
   /** 本机扩展目录里的 README；不填时读不到 */
@@ -79,22 +79,15 @@ interface Routes {
 
 /** GitLab 接口的地址以「/文件名/raw」结尾 */
 const fileName = (url: string) => decodeURIComponent(url.replace(/\?.*$/, '').replace(/\/raw$/, '').split('/').pop() ?? '');
-const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 /** 模拟一个文件来源:files 为 null 时连不上,没有这个文件时 404。 */
-function serve(files: Record<string, string> | null | undefined, url: string): Response {
+function serve(files: Record<string, string> | number | null | undefined, url: string): Response {
   if (!files) throw new TypeError('Failed to fetch');
+  if (typeof files === 'number') return new Response('Retry later', { status: files });
   const body = files[fileName(url)];
   return body === undefined ? new Response('', { status: 404 }) : new Response(body);
 }
-/** 码云接口:文件内容按 base64 放在 JSON 里。 */
-function serveGitee(files: Record<string, string> | null | undefined, url: string): Response {
-  if (!files) throw new TypeError('Failed to fetch');
-  const body = files[fileName(url)];
-  if (body === undefined) return new Response('{"message":"Not Found"}', { status: 404 });
-  return new Response(JSON.stringify({ type: 'file', encoding: 'base64', name: fileName(url), content: base64(body) }));
-}
 
-/** 按地址模拟酒馆的扩展接口、GitHub、码云与 jsDelivr 上的文件和本机 README,返回 fetch 的 mock 以便检查请求。 */
+/** 按地址模拟酒馆的扩展接口、GitHub、GitLab 与 jsDelivr 上的文件和本机 README,返回 fetch 的 mock 以便检查请求。别的地址(含停用了的码云)一律算出错。 */
 function stubFetch(routes: Routes) {
   const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -108,7 +101,6 @@ function stubFetch(routes: Routes) {
     if (url === '/api/extensions/delete') return new Response('deleted', { status: routes.deleteStatus ?? 200 });
     if (url === '/api/extensions/install') return json({ version: '99.0.0' }, routes.installStatus ?? 200);
     if (url.startsWith('https://raw.githubusercontent.com/')) return serve(routes.raw === undefined ? {} : routes.raw, url);
-    if (url.startsWith('https://gitee.com/api/v5/repos/')) return serveGitee(routes.gitee, url);
     if (url.startsWith('https://gitlab.com/api/v4/projects/')) return serve(routes.gitlab, url);
     if (/^https:\/\/(cdn|fastly)\.jsdelivr\.net\/gh\//.test(url)) return serve(routes.jsdelivr, url);
     if (!url.startsWith('https://') && fileName(url) === 'README.md') return serve(routes.localReadme === undefined ? {} : { 'README.md': routes.localReadme }, url);
@@ -227,18 +219,13 @@ describe('版本号与更新说明', () => {
     expect(repoInError(`POST ${GITEE_URL}.git/git-upload-pack failed`)).toEqual(gitee);
   });
 
-  it('三条线路的安装地址都认得回来，换用次序里没有自己', async () => {
-    const { lineOf, LINE_URL, LINES, repoOf, siteLabel } = await load();
-    expect(LINES.map(line => lineOf(repoOf(LINE_URL[line])))).toEqual([...LINES]);
-    expect(LINE_URL).toEqual({ github: REPO_URL.replace(/\.git$/, ''), gitee: GITEE_URL, gitlab: GITLAB_URL });
-    expect(LINES.map(line => siteLabel(LINE_URL[line]))).toEqual(['GitHub', '码云', 'GitLab']);
-  });
-
-  it('码云接口返回的 base64 文件解码成文本（含中文）', async () => {
-    const { decodeGiteeFile } = await load();
-    expect(decodeGiteeFile(JSON.stringify({ encoding: 'base64', content: base64(README) }))).toBe(README);
-    expect(decodeGiteeFile('{"message":"Not Found"}')).toBe('');
-    expect(decodeGiteeFile('不是 JSON')).toBe('');
+  it('更新线路只有 GitHub 和 GitLab；安装地址都认得回来，包括停用了的码云（那里的版本不会比现在的新）', async () => {
+    const { GITEE_LAST_VERSION, isNewerVersion, lineOf, LINE_URL, LINES, repoOf, siteLabel } = await load();
+    expect(isNewerVersion(GITEE_LAST_VERSION, PLUGIN_VERSION)).toBe(false);
+    expect(LINES).toEqual(['github', 'gitlab']);
+    expect(LINE_URL).toEqual({ github: REPO_URL.replace(/\.git$/, ''), gitlab: GITLAB_URL, gitee: GITEE_URL });
+    for (const [line, url] of Object.entries(LINE_URL)) expect(lineOf(repoOf(url))).toBe(line);
+    expect([LINE_URL.github, LINE_URL.gitlab, LINE_URL.gitee].map(siteLabel)).toEqual(['GitHub', 'GitLab', '码云']);
   });
 
   it('从脚本地址取出扩展目录名，取不到时用仓库名', async () => {
@@ -268,41 +255,26 @@ describe('检查更新', () => {
     expect(updateState.notesLoading).toBe(false);
   });
 
-  it('GitHub 连不上时先读码云，读到了就不再走 jsDelivr', async () => {
-    const fetch = stubFetch({ version: behind, raw: null, gitee: NEW_RELEASE });
+  it('GitHub 连不上时先读 GitLab，读到了就不再走 jsDelivr', async () => {
+    const fetch = stubFetch({ version: behind, raw: null, gitlab: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
     expect(updateState).toMatchObject({ available: true, latest: '99.0.0' });
     expect(updateState.notes.map(n => n.version)).toEqual(['99.0.0', '98.1.0']);
-    expect(external(fetch).filter(url => url.endsWith('README.md'))).toEqual([
-      'https://raw.githubusercontent.com/prismfox/ST-Prism-Book/main/README.md',
-      'https://gitee.com/api/v5/repos/ljbs1106/ST-Prism-Book/contents/README.md',
-    ]);
-    expect(fetch.mock.calls.find(([url]) => url.includes('gitee.com') && url.includes('README.md'))![0]).toContain('?ref=main&t=');
+    expect(readmeHosts(fetch)).toEqual(['raw.githubusercontent.com', 'gitlab.com']);
   });
 
-  it('三条线路都连不上时改走 jsDelivr 读版本号和更新说明', async () => {
-    const fetch = stubFetch({ version: behind, raw: null, gitee: null, jsdelivr: NEW_RELEASE });
+  it('两条线路都连不上时改走 jsDelivr 读版本号和更新说明', async () => {
+    const fetch = stubFetch({ version: behind, raw: null, jsdelivr: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
     expect(updateState).toMatchObject({ available: true, latest: '99.0.0' });
     expect(updateState.notes.map(n => n.version)).toEqual(['99.0.0', '98.1.0']);
     expect(external(fetch).filter(url => fileName(url) === 'README.md')).toEqual([
       'https://raw.githubusercontent.com/prismfox/ST-Prism-Book/main/README.md',
-      'https://gitee.com/api/v5/repos/ljbs1106/ST-Prism-Book/contents/README.md',
       `${GITLAB_API}README.md/raw`,
       'https://cdn.jsdelivr.net/gh/prismfox/ST-Prism-Book@main/README.md',
     ]);
-  });
-
-  it('安装来源是码云镜像时，先从码云读版本号和更新说明，更新记录也链到码云', async () => {
-    const fetch = stubFetch({ version: { ...behind, remoteUrl: GITEE_URL }, raw: null, gitee: NEW_RELEASE });
-    const { checkForUpdate, updateState } = await load();
-    expect(await checkForUpdate()).toBe('available');
-    expect(updateState).toMatchObject({ available: true, latest: '99.0.0', line: 'gitee', sourceUnreachable: false });
-    expect(updateState.notes.map(n => n.version)).toEqual(['99.0.0', '98.1.0']);
-    expect(updateState.changelogUrl).toBe('https://gitee.com/ljbs1106/ST-Prism-Book/blob/main/CHANGELOG.md');
-    expect(external(fetch).every(url => url.startsWith('https://gitee.com/api/v5/repos/ljbs1106/ST-Prism-Book/contents/'))).toBe(true);
   });
 
   it('安装来源是 GitLab 时，先从 GitLab 的接口读版本号和更新说明，更新记录也链到 GitLab', async () => {
@@ -317,10 +289,9 @@ describe('检查更新', () => {
   });
 
   it.each([
-    ['GitHub', REPO_URL, ['raw.githubusercontent.com', 'gitee.com', 'gitlab.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']],
-    ['码云', GITEE_URL, ['gitee.com', 'gitlab.com', 'raw.githubusercontent.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']],
-    ['GitLab', GITLAB_URL, ['gitlab.com', 'gitee.com', 'raw.githubusercontent.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']],
-  ] as const)('从 %s 安装的先读自己那条线路，再读另外两条，最后才是 jsDelivr', async (_name, remoteUrl, hosts) => {
+    ['GitHub', REPO_URL, ['raw.githubusercontent.com', 'gitlab.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']],
+    ['GitLab', GITLAB_URL, ['gitlab.com', 'raw.githubusercontent.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']],
+  ] as const)('从 %s 安装的先读自己那条线路，再读另一条，最后才是 jsDelivr', async (_name, remoteUrl, hosts) => {
     const fetch = stubFetch({ version: { ...behind, remoteUrl }, raw: null });
     expect(await (await load()).checkForUpdate()).toBe('available');
     expect(readmeHosts(fetch)).toEqual(hosts);
@@ -363,12 +334,12 @@ describe('检查更新', () => {
   });
 
   it('各条线路都连不上时仍提示有新版本，只是没有版本号和更新说明', async () => {
-    const fetch = stubFetch({ version: behind, raw: null, gitee: null, jsdelivr: null });
+    const fetch = stubFetch({ version: behind, raw: null });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
     expect(updateState).toMatchObject({ available: true, latest: '', notes: [], notesLoading: false });
     expect(updateState.changelogUrl).toContain('github.com/prismfox/ST-Prism-Book');
-    expect(readmeHosts(fetch)).toEqual(['raw.githubusercontent.com', 'gitee.com', 'gitlab.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']);
+    expect(readmeHosts(fetch)).toEqual(['raw.githubusercontent.com', 'gitlab.com', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net']);
   });
 
   it.each([
@@ -453,75 +424,100 @@ describe('检查更新', () => {
 });
 
 describe('酒馆连不上安装来源时从别的线路查', () => {
-  it('git fetch 连不上 GitHub：浏览器读码云和 GitLab 上的版本号，一样新时提示改从码云安装', async () => {
-    const fetch = stubFetch({ versionText: FETCH_ERROR, raw: null, gitee: NEW_RELEASE, gitlab: NEW_RELEASE });
+  it('git fetch 连不上 GitHub：浏览器读 GitLab 上的版本号，提示改从 GitLab 安装', async () => {
+    const fetch = stubFetch({ versionText: FETCH_ERROR, raw: null, gitlab: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
-    expect(updateState).toMatchObject({ available: true, latest: '99.0.0', line: 'github', sourceUnreachable: true, mirror: 'gitee', unsupportedReason: '' });
+    expect(updateState).toMatchObject({ available: true, latest: '99.0.0', line: 'github', sourceUnreachable: true, mirror: 'gitlab', unsupportedReason: '' });
     expect(updateState.notes.map(n => n.version)).toEqual(['99.0.0', '98.1.0']);
-    expect(updateState.changelogUrl).toBe('https://gitee.com/ljbs1106/ST-Prism-Book/blob/main/CHANGELOG.md');
-    // 更新说明从选中的那条读;酒馆连不上的 GitHub 不再试
-    expect(readmeHosts(fetch)).toEqual(['gitee.com']);
-    expect(external(fetch).some(url => url.includes('githubusercontent'))).toBe(false);
+    expect(updateState.changelogUrl).toBe(`${GITLAB_URL}/-/blob/main/CHANGELOG.md`);
+    // 只读 GitLab 上的两个文件,各一次;酒馆连不上的 GitHub 不再试
+    expect(external(fetch).sort()).toEqual([`${GITLAB_API}README.md/raw`, `${GITLAB_API}manifest.json/raw`]);
     expect(storage.has('bbs.update.lastCheck')).toBe(false);
   });
 
-  it('另外两条线路里挑版本最新的推荐：有一条没跟上或连不上时用另一条', async () => {
-    const OLD = { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }), 'README.md': README };
-    for (const gitee of [OLD, null]) {
-      stubFetch({ versionText: FETCH_ERROR, raw: null, gitee, gitlab: NEW_RELEASE });
-      const { checkForUpdate, defaultSwitchTarget, updateState } = await load();
-      expect(await checkForUpdate()).toBe('available');
-      expect(updateState).toMatchObject({ latest: '99.0.0', line: 'github', mirror: 'gitlab', changelogUrl: `${GITLAB_URL}/-/blob/main/CHANGELOG.md` });
-      expect(defaultSwitchTarget()).toBe('gitlab');
-    }
-  });
-
   it('报错里没有地址（对方要求登录、超时等）时照上次认出的线路算，不推荐正连不上的那条', async () => {
-    storage.set(LINE_KEY, 'gitee');
-    stubFetch({ versionText: TT_LOGIN_ERROR, gitee: NEW_RELEASE, gitlab: NEW_RELEASE });
-    const { checkForUpdate, defaultSwitchTarget, updateState } = await load();
+    storage.set(LINE_KEY, 'gitlab');
+    stubFetch({ versionText: TT_LOGIN_ERROR, raw: NEW_RELEASE, gitlab: NEW_RELEASE });
+    let { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
-    expect(updateState).toMatchObject({ line: 'gitee', sourceUnreachable: true, mirror: 'gitlab' });
-    expect(defaultSwitchTarget()).toBe('gitlab');
+    expect(updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: true });
+    // 以前记下的码云不算数:可能早就换过了,按认不出处理
+    storage.set(LINE_KEY, 'gitee');
+    ({ checkForUpdate, updateState } = await load());
+    expect(await checkForUpdate()).toBe('available');
+    expect(updateState).toMatchObject({ line: '', oldAddress: false, sourceUnreachable: true, mirror: 'gitlab' });
   });
 
-  it('码云上不比当前新时为已是最新，连同「酒馆连不上」一起记下，3 小时内刷新页面沿用', async () => {
-    stubFetch({ versionText: FETCH_ERROR, gitee: { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }), 'README.md': README } });
+  it('GitLab 上不比当前新时为已是最新，连同「酒馆连不上」一起记下，3 小时内刷新页面沿用', async () => {
+    stubFetch({ versionText: FETCH_ERROR, gitlab: { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }), 'README.md': README } });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('up-to-date');
     expect(updateState).toMatchObject({ available: false, line: 'github', sourceUnreachable: true });
     const fetch = stubFetch({});
     const again = await load();
     expect(await again.checkForUpdate()).toBe('up-to-date');
-    expect(again.updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitee' });
+    expect(again.updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitlab' });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('请求超时或连不上时同样改从码云查；报错里认不出安装来源时按 GitHub 算，线路记为认不出', async () => {
+  it('请求超时或连不上时同样改从 GitLab 查；报错里认不出安装来源时按 GitHub 算，线路记为认不出', async () => {
     for (const routes of [{ versionThrows: new DOMException('aborted', 'AbortError') }, { versionText: 'Server Error: block timeout reached' }, { versionText: 'Bad Gateway', versionStatus: 502 }]) {
-      const fetch = stubFetch({ ...routes, gitee: NEW_RELEASE });
-      const { checkForUpdate, updateState } = await load();
+      const fetch = stubFetch({ ...routes, gitlab: NEW_RELEASE });
+      const { checkForUpdate, switchChoices, updateState } = await load();
       expect(await checkForUpdate()).toBe('available');
-      expect(updateState).toMatchObject({ line: '', sourceUnreachable: true, latest: '99.0.0' });
-      expect(external(fetch)[0]).toMatch(/^https:\/\/gitee\.com\//);
+      expect(updateState).toMatchObject({ line: '', sourceUnreachable: true, latest: '99.0.0', mirror: 'gitlab' });
+      expect(external(fetch)[0]).toMatch(/^https:\/\/gitlab\.com\//);
+      expect(switchChoices()).toEqual(['github', 'gitlab']);
     }
   });
 
-  it.each([
-    ['码云', GITEE_URL, 'gitee', { gitlab: NEW_RELEASE, raw: NEW_RELEASE }, 'gitlab', `${GITLAB_URL}/-/blob/main/CHANGELOG.md`],
-    ['码云（GitLab 也不通）', GITEE_URL, 'gitee', { raw: NEW_RELEASE }, 'github', 'https://github.com/prismfox/ST-Prism-Book/blob/main/CHANGELOG.md'],
-    ['GitLab', GITLAB_URL, 'gitlab', { gitee: NEW_RELEASE, raw: NEW_RELEASE }, 'gitee', 'https://gitee.com/ljbs1106/ST-Prism-Book/blob/main/CHANGELOG.md'],
-  ] as const)('酒馆连不上%s时，按次序换用别的线路', async (_name, url, line, files, mirror, changelogUrl) => {
-    const fetch = stubFetch({ versionText: `fatal: unable to access '${url}.git/': Could not resolve host`, ...files });
+  it('从 GitLab 安装的，酒馆一时没连上、浏览器还读得到 GitLab（或只是访问次数用完了）时，不劝人换到 GitHub', async () => {
+    for (const gitlab of [NEW_RELEASE, 429]) {
+      stubFetch({ versionText: GITLAB_ERROR, gitlab, raw: NEW_RELEASE });
+      const { checkForUpdate, updateState } = await load();
+      expect(await checkForUpdate()).toBe('available');
+      expect(updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: true, mirror: '', latest: '99.0.0', changelogUrl: `${GITLAB_URL}/-/blob/main/CHANGELOG.md` });
+    }
+  });
+
+  it('从 GitLab 安装的，浏览器也连不上 GitLab、连得上 GitHub 时换用 GitHub', async () => {
+    stubFetch({ versionText: GITLAB_ERROR, gitlab: null, raw: NEW_RELEASE });
+    const { checkForUpdate, defaultSwitchTarget, updateState } = await load();
+    expect(await checkForUpdate()).toBe('available');
+    expect(updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: true, mirror: 'github', changelogUrl: 'https://github.com/prismfox/ST-Prism-Book/blob/main/CHANGELOG.md' });
+    expect(defaultSwitchTarget()).toBe('github');
+  });
+
+  it('从 GitHub 安装的，GitLab 也连不上时不推荐它；浏览器读得到 GitHub 或 jsDelivr 只用来知道有没有新版本', async () => {
+    for (const files of [{ raw: NEW_RELEASE }, { raw: null, jsdelivr: NEW_RELEASE }]) {
+      stubFetch({ versionText: FETCH_ERROR, gitlab: null, ...files });
+      const { checkForUpdate, updateState } = await load();
+      expect(await checkForUpdate()).toBe('available');
+      expect(updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: '', latest: '99.0.0', changelogUrl: 'https://github.com/prismfox/ST-Prism-Book/blob/main/CHANGELOG.md' });
+    }
+  });
+
+  it('从 GitHub 安装的，GitLab 的访问次数用完了时照样推荐，版本号和说明改从别处读', async () => {
+    stubFetch({ versionText: FETCH_ERROR, gitlab: 429, raw: null, jsdelivr: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('available');
-    expect(updateState).toMatchObject({ line, sourceUnreachable: true, mirror, changelogUrl });
-    expect(external(fetch).some(u => new URL(u).host === new URL(url).host)).toBe(false);
+    expect(updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitlab', latest: '99.0.0' });
+    expect(updateState.notes[0].version).toBe('99.0.0');
+  });
+
+  it('正在换线路时才查完的结果不记：查到的是换之前的，免得刷新后还照旧的说', async () => {
+    storage.set(LINE_KEY, 'gitlab');
+    stubFetch({ version: { ...behind, isUpToDate: true } });
+    const { checkForUpdate, updateState } = await load();
+    updateState.updating = true;
+    expect(await checkForUpdate()).toBe('up-to-date');
+    expect(storage.get(LINE_KEY)).toBe('gitlab');
+    expect(storage.has('bbs.update.lastCheck')).toBe(false);
   });
 
   it('别的线路都读不到版本号时算没查成', async () => {
-    stubFetch({ versionText: FETCH_ERROR, raw: null, gitee: null, gitlab: null, jsdelivr: null });
+    stubFetch({ versionText: FETCH_ERROR, raw: null });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate()).toBe('failed');
     expect(updateState).toMatchObject({ available: false, sourceUnreachable: false });
@@ -532,18 +528,18 @@ describe('酒馆连不上安装来源时从别的线路查', () => {
     ['安装来源是原版柏宝书', { versionText: "fatal: unable to access 'https://github.com/baibai-git/ST-BaiBai-Book.git/': Couldn't connect to server" }],
     ['酒馆拒绝请求（登录过期等）', { versionStatus: 403 }],
   ] as const)('%s时不替它查，算没查成', async (_name, routes) => {
-    const fetch = stubFetch({ ...routes, gitee: NEW_RELEASE, raw: NEW_RELEASE });
+    const fetch = stubFetch({ ...routes, gitlab: NEW_RELEASE, raw: NEW_RELEASE });
     const { checkForUpdate } = await load();
     expect(await checkForUpdate()).toBe('failed');
     expect(external(fetch)).toEqual([]);
   });
 
   it('原版酒馆连不上时不出声：每次照常让酒馆去查，不记也不看「没连上」的记录', async () => {
-    stubFetch({ versionText: FETCH_ERROR, gitee: NEW_RELEASE });
+    stubFetch({ versionText: FETCH_ERROR, gitlab: NEW_RELEASE });
     expect(await (await load()).checkForUpdate()).toBe('available');
     expect(storage.has(UNREACHABLE_KEY)).toBe(false);
     storage.set(UNREACHABLE_KEY, JSON.stringify({ at: Date.now(), source: 'github', version: PLUGIN_VERSION }));
-    const fetch = stubFetch({ versionText: FETCH_ERROR, gitee: NEW_RELEASE });
+    const fetch = stubFetch({ versionText: FETCH_ERROR, gitlab: NEW_RELEASE });
     expect(await (await load()).checkForUpdate()).toBe('available');
     expect(urls(fetch)).toContain('/api/extensions/version');
   });
@@ -557,50 +553,50 @@ describe('TT 酒馆连不上安装来源时（每连不上一次它都弹「后�
     vi.stubGlobal('__TAURI_RUNNING__', true);
   });
 
-  it('认出安装来源是码云，改从别的线路查；记下没连上，一天内的自动检查不再让酒馆去连，直接由浏览器查', async () => {
+  it('认出安装来源是 GitLab，改从 GitHub 查；记下没连上，一天内的自动检查不再让酒馆去连，直接由浏览器查', async () => {
     vi.useFakeTimers();
-    let fetch = stubFetch({ versionText: TT_GITEE_ERROR, raw: NEW_RELEASE });
+    let fetch = stubFetch({ versionText: TT_GITLAB_ERROR, raw: NEW_RELEASE });
     const first = await load();
     expect(await first.checkForUpdate()).toBe('available');
-    expect(first.updateState).toMatchObject({ line: 'gitee', sourceUnreachable: true, mirror: 'github', latest: '99.0.0' });
-    expect(JSON.parse(storage.get(UNREACHABLE_KEY)!)).toMatchObject({ source: 'gitee', version: PLUGIN_VERSION });
+    expect(first.updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: true, mirror: 'github', latest: '99.0.0' });
+    expect(JSON.parse(storage.get(UNREACHABLE_KEY)!)).toMatchObject({ source: 'gitlab', version: PLUGIN_VERSION });
     // 刷新页面:有新版本时检查结论不沿用,但这次不让酒馆去连,结论相同
-    fetch = stubFetch({ versionText: TT_GITEE_ERROR, raw: NEW_RELEASE });
+    fetch = stubFetch({ versionText: TT_GITLAB_ERROR, raw: NEW_RELEASE });
     const second = await load();
     expect(await second.checkForUpdate()).toBe('available');
     expect(hostChecks(fetch)).toBe(0);
-    expect(second.updateState).toMatchObject({ line: 'gitee', sourceUnreachable: true, latest: '99.0.0' });
+    expect(second.updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: true, latest: '99.0.0' });
     expect(second.updateState.changelogUrl).toBe('https://github.com/prismfox/ST-Prism-Book/blob/main/CHANGELOG.md');
     // 过了一天照常让酒馆去连
     vi.advanceTimersByTime(second.HOST_RETRY_INTERVAL_MS);
-    fetch = stubFetch({ versionText: TT_GITEE_ERROR, raw: NEW_RELEASE });
+    fetch = stubFetch({ versionText: TT_GITLAB_ERROR, raw: NEW_RELEASE });
     expect(await (await load()).checkForUpdate()).toBe('available');
     expect(hostChecks(fetch)).toBe(1);
   });
 
   it('已是最新时，过了 3 小时的自动检查仍由浏览器查，不让酒馆去连', async () => {
     vi.useFakeTimers();
-    stubFetch({ versionText: TT_FETCH_ERROR, gitee: SAME_VERSION });
+    stubFetch({ versionText: TT_FETCH_ERROR, gitlab: SAME_VERSION });
     const first = await load();
     expect(await first.checkForUpdate()).toBe('up-to-date');
     vi.advanceTimersByTime(first.UPDATE_CHECK_INTERVAL_MS);
-    const fetch = stubFetch({ versionText: TT_FETCH_ERROR, gitee: SAME_VERSION });
+    const fetch = stubFetch({ versionText: TT_FETCH_ERROR, gitlab: SAME_VERSION });
     const later = await load();
     expect(await later.checkForUpdate()).toBe('up-to-date');
     expect(hostChecks(fetch)).toBe(0);
-    expect(readmeHosts(fetch)).toEqual(['gitee.com']);
-    expect(later.updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitee' });
+    expect(readmeHosts(fetch)).toEqual(['gitlab.com']);
+    expect(later.updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitlab' });
   });
 
   it('手动检查照常让酒馆去连；连上了就清掉记录，之后的自动检查照常', async () => {
-    storage.set(UNREACHABLE_KEY, JSON.stringify({ at: Date.now(), source: 'gitee', version: PLUGIN_VERSION }));
-    let fetch = stubFetch({ version: { ...behind, remoteUrl: GITEE_URL }, gitee: NEW_RELEASE });
+    storage.set(UNREACHABLE_KEY, JSON.stringify({ at: Date.now(), source: 'gitlab', version: PLUGIN_VERSION }));
+    let fetch = stubFetch({ version: { ...behind, remoteUrl: GITLAB_URL }, gitlab: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate(true)).toBe('available');
     expect(hostChecks(fetch)).toBe(1);
-    expect(updateState).toMatchObject({ line: 'gitee', sourceUnreachable: false });
+    expect(updateState).toMatchObject({ line: 'gitlab', sourceUnreachable: false });
     expect(storage.has(UNREACHABLE_KEY)).toBe(false);
-    fetch = stubFetch({ version: { ...behind, remoteUrl: GITEE_URL }, gitee: NEW_RELEASE });
+    fetch = stubFetch({ version: { ...behind, remoteUrl: GITLAB_URL }, gitlab: NEW_RELEASE });
     await (await load()).checkForUpdate();
     expect(hostChecks(fetch)).toBe(1);
   });
@@ -609,7 +605,7 @@ describe('TT 酒馆连不上安装来源时（每连不上一次它都弹「后�
     vi.useFakeTimers();
     storage.set(UNREACHABLE_KEY, JSON.stringify({ at: Date.now(), source: 'github', version: PLUGIN_VERSION }));
     vi.advanceTimersByTime(60_000);
-    const fetch = stubFetch({ versionText: TT_FETCH_ERROR, gitee: NEW_RELEASE });
+    const fetch = stubFetch({ versionText: TT_FETCH_ERROR, gitlab: NEW_RELEASE });
     const { checkForUpdate, updateState } = await load();
     expect(await checkForUpdate(true)).toBe('available');
     expect(hostChecks(fetch)).toBe(1);
@@ -626,9 +622,9 @@ describe('TT 酒馆连不上安装来源时（每连不上一次它都弹「后�
   });
 
   it('安装来源是别人的仓库、又连不上时，一天内的自动检查直接算没查成，不再让酒馆去连', async () => {
-    stubFetch({ versionText: '连接目标服务失败。 (https://github.com/someone/Fork/info/refs)', gitee: NEW_RELEASE, raw: NEW_RELEASE });
+    stubFetch({ versionText: '连接目标服务失败。 (https://github.com/someone/Fork/info/refs)', gitlab: NEW_RELEASE, raw: NEW_RELEASE });
     expect(await (await load()).checkForUpdate()).toBe('failed');
-    const fetch = stubFetch({ gitee: NEW_RELEASE, raw: NEW_RELEASE });
+    const fetch = stubFetch({ gitlab: NEW_RELEASE, raw: NEW_RELEASE });
     expect(await (await load()).checkForUpdate()).toBe('failed');
     expect(urls(fetch)).toEqual(['/api/extensions/discover']);
   });
@@ -641,22 +637,19 @@ describe('TT 酒馆连不上安装来源时（每连不上一次它都弹「后�
     expect(storage.has(UNREACHABLE_KEY)).toBe(false);
   });
 
-  it('装着的是 GitLab 线路、又连不上时，一天内的自动检查同样直接由浏览器查', async () => {
-    stubFetch({ versionText: TT_FETCH_ERROR.replace('https://github.com/prismfox/ST-Prism-Book', GITLAB_URL), gitee: NEW_RELEASE });
-    expect(await (await load()).checkForUpdate()).toBe('available');
-    expect(JSON.parse(storage.get(UNREACHABLE_KEY)!)).toMatchObject({ source: 'gitlab' });
-    const fetch = stubFetch({ gitee: NEW_RELEASE });
-    const again = await load();
-    expect(await again.checkForUpdate()).toBe('available');
-    expect(hostChecks(fetch)).toBe(0);
-    expect(again.updateState).toMatchObject({ line: 'gitlab', mirror: 'gitee' });
+  it('正在换线路时才失败的检查不记「没连上」', async () => {
+    stubFetch({ versionText: TT_FETCH_ERROR, gitlab: SAME_VERSION });
+    const { checkForUpdate, updateState } = await load();
+    updateState.updating = true;
+    await checkForUpdate(true);
+    expect(storage.has(UNREACHABLE_KEY)).toBe(false);
   });
 
   it('换线路装好后清掉记录', async () => {
     vi.useFakeTimers();
     storage.set(UNREACHABLE_KEY, JSON.stringify({ at: Date.now(), source: 'github', version: PLUGIN_VERSION }));
-    stubFetch({ gitee: SAME_VERSION });
-    await (await load()).switchLine('gitee');
+    stubFetch({ gitlab: SAME_VERSION });
+    await (await load()).switchLine('gitlab');
     expect(storage.has(UNREACHABLE_KEY)).toBe(false);
   });
 });
@@ -670,17 +663,21 @@ describe('手动检查（设置页的「检查更新」、更新窗口的「重�
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it('已是最新时提示一句，开着的更新窗口随之关掉；酒馆连不上时说明这次是浏览器从哪条线路查的', async () => {
+  it('已是最新时提示一句，开着的更新窗口随之关掉；酒馆连不上时说明这次是浏览器查的，推荐得出另一条线路时才提', async () => {
     stubFetch({ version: { ...behind, isUpToDate: true } });
     let loaded = await load();
     loaded.openUpdateDialog();
     expect(await loaded.checkUpdateNow()).toBe('up-to-date');
     expect(loaded.updateState.dialogOpen).toBe(false);
     expect(loaded.toast.mock.calls).toEqual([[`已经是最新版本 v${PLUGIN_VERSION}。`, 'success']]);
-    stubFetch({ versionText: FETCH_ERROR, gitee: { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }) } });
+    stubFetch({ versionText: FETCH_ERROR, gitlab: { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }) } });
     loaded = await load();
     expect(await loaded.checkUpdateNow()).toBe('up-to-date');
-    expect(loaded.toast.mock.calls).toEqual([[`已经是最新版本 v${PLUGIN_VERSION}。酒馆服务器连不上 GitHub，这次是浏览器从码云查的；有新版本时，可以改从码云安装。`, 'success']]);
+    expect(loaded.toast.mock.calls).toEqual([[`已经是最新版本 v${PLUGIN_VERSION}。酒馆服务器连不上 GitHub，这次是浏览器查的；有新版本时，可以改从 GitLab 安装。`, 'success']]);
+    stubFetch({ versionText: GITLAB_ERROR, gitlab: { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }) } });
+    loaded = await load();
+    expect(await loaded.checkUpdateNow()).toBe('up-to-date');
+    expect(loaded.toast.mock.calls).toEqual([[`已经是最新版本 v${PLUGIN_VERSION}。酒馆服务器连不上 GitLab，这次是浏览器查的。`, 'success']]);
   });
 
   it.each([
@@ -699,7 +696,7 @@ describe('手动检查（设置页的「检查更新」、更新窗口的「重�
     const { checkForUpdate, checkUpdateNow, openUpdateDialog, toast, updateState } = await load();
     await checkForUpdate();
     openUpdateDialog();
-    stubFetch({ versionText: FETCH_ERROR, raw: null, gitee: null, jsdelivr: null });
+    stubFetch({ versionText: FETCH_ERROR, raw: null });
     expect(await checkUpdateNow()).toBe('failed');
     expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('检查更新失败'), 'error');
     expect(updateState).toMatchObject({ available: true, dialogOpen: true });
@@ -743,17 +740,35 @@ describe('安装更新', () => {
     const { performUpdate, updateState } = await load();
     await expect(performUpdate()).rejects.toThrow(reason);
     expect(updateState.error).toContain(reason);
-    expect(updateState).toMatchObject({ updating: false, offerSwitch: false });
+    expect(updateState).toMatchObject({ updating: false, offerReinstall: false });
     expect(location.reload).not.toHaveBeenCalled();
   });
 
-  it('从 GitHub 安装的拉取失败时，提示可以改从码云安装', async () => {
-    stubFetch({ version: behind, raw: {}, updateStatus: 500 });
-    const { checkForUpdate, performUpdate, updateState } = await load();
+  it.each([['GitHub', REPO_URL], ['GitLab', GITLAB_URL]] as const)('从 %s 安装的拉取失败时，可以从原来的线路或另一条重新安装；取消后平时只列另一条', async (name, remoteUrl) => {
+    stubFetch({ version: { ...behind, remoteUrl }, raw: {}, gitlab: {}, updateStatus: 500 });
+    const { checkForUpdate, closeSwitchDialog, openSwitchDialog, performUpdate, switchChoices, updateState } = await load();
     await checkForUpdate();
-    await expect(performUpdate()).rejects.toThrow('可能是服务器连不上 GitHub');
-    expect(updateState.error).toContain('「改从码云安装」');
-    expect(updateState.offerSwitch).toBe(true);
+    await expect(performUpdate()).rejects.toThrow(`可能是服务器连不上 ${name}，或扩展目录里的文件被改动过`);
+    expect(updateState.error).toContain('「重新安装…」');
+    expect(updateState.offerReinstall).toBe(true);
+    openSwitchDialog('gitlab');
+    expect(updateState).toMatchObject({ dialogOpen: false, switchDialogOpen: true, switchTarget: 'gitlab' });
+    expect(switchChoices()).toEqual(['github', 'gitlab']);
+    closeSwitchDialog();
+    expect(updateState).toMatchObject({ switchDialogOpen: false, offerReinstall: false });
+    expect(switchChoices()).toEqual([name === 'GitHub' ? 'gitlab' : 'github']);
+  });
+
+  it('目录里的文件被改动过时，从 GitLab 重新安装一次就好：先删除再下载，线路不变', async () => {
+    vi.useFakeTimers();
+    const fetch = stubFetch({ version: { ...behind, remoteUrl: GITLAB_URL }, gitlab: NEW_RELEASE, updateStatus: 500 });
+    const { checkForUpdate, performUpdate, switchLine } = await load();
+    await checkForUpdate();
+    await expect(performUpdate()).rejects.toThrow('酒馆没能拉取新版本');
+    await switchLine('gitlab');
+    expect(urls(fetch).filter(url => /\/(delete|install)$/.test(url))).toEqual(['/api/extensions/delete', '/api/extensions/install']);
+    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITLAB_URL, global: false });
+    expect(storage.get(LINE_KEY)).toBe('gitlab');
   });
 
   it('取不到酒馆的扩展列表（服务器连不上或登录过期）时如实说明，不说成找不到安装目录', async () => {
@@ -780,7 +795,7 @@ describe('安装更新', () => {
   });
 
   it.each([
-    ['README 里没有比旧版本新的内容', '99.0.0', README, `棱镜宝书已更新到 v${PLUGIN_VERSION}。`],
+    ['README 里没有比旧版本新的内容', '0.0.1', '# 棱镜宝书\n', `棱镜宝书已更新到 v${PLUGIN_VERSION}。`],
     ['读不到本机 README', '0.0.1', undefined, `棱镜宝书已更新到 v${PLUGIN_VERSION}。`],
     ['版本号没变（只更新了文档等）', PLUGIN_VERSION, README, '棱镜宝书已更新。'],
   ] as const)('刷新后：%s时只提示一句', async (_name, from, localReadme, message) => {
@@ -789,6 +804,16 @@ describe('安装更新', () => {
     const { announceUpdated, toast, updateState } = await load();
     await announceUpdated();
     expect(toast).toHaveBeenCalledWith(message, 'success');
+    expect(updateState.updatedDialogOpen).toBe(false);
+  });
+
+  it('先装上码云留着的旧版本后，不说成「已更新到」', async () => {
+    storage.set('bbs.update.from', '99.0.0');
+    storage.set('bbs.update.switchedTo', 'gitee');
+    stubFetch({ localReadme: README });
+    const { announceUpdated, toast, updateState } = await load();
+    await announceUpdated();
+    expect(toast.mock.calls).toEqual([['已从码云装上棱镜宝书。码云线路停用了，请记得换线路。', 'warning']]);
     expect(updateState.updatedDialogOpen).toBe(false);
   });
 
@@ -805,39 +830,28 @@ describe('安装更新', () => {
 describe('更换线路', () => {
   const SAME_VERSION = { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }) };
 
-  it('先确认浏览器读得到码云，再请酒馆删除安装目录、从码云重新安装，成功后自动刷新', async () => {
+  it('先确认浏览器读得到 GitLab，再请酒馆删除安装目录、从 GitLab 重新安装，成功后自动刷新', async () => {
     vi.useFakeTimers();
     storage.set('bbs.update.lastCheck', JSON.stringify({ at: Date.now(), result: 'up-to-date', reason: '', line: 'github', unreachable: true, version: PLUGIN_VERSION }));
-    const fetch = stubFetch({ gitee: NEW_RELEASE });
+    const fetch = stubFetch({ gitlab: NEW_RELEASE });
     const { switchLine, updateState, RELOAD_DELAY_MS } = await load();
-    await switchLine('gitee');
+    await switchLine('gitlab');
     const order = urls(fetch).filter(url => !url.endsWith('/discover'));
     expect(order).toEqual([
-      'https://gitee.com/api/v5/repos/ljbs1106/ST-Prism-Book/contents/manifest.json',
+      `${GITLAB_API}manifest.json/raw`,
       '/api/extensions/delete',
       '/api/extensions/install',
     ]);
     expect(bodyOf(fetch, '/api/extensions/delete')).toEqual({ extensionName: 'ST-Prism-Book', global: false });
-    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITEE_URL, global: false });
+    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITLAB_URL, global: false });
     expect(storage.get('bbs.update.from')).toBe(PLUGIN_VERSION);
-    expect(storage.get('bbs.update.switchedTo')).toBe('gitee');
-    expect(storage.get(LINE_KEY)).toBe('gitee');
+    expect(storage.get('bbs.update.switchedTo')).toBe('gitlab');
+    expect(storage.get(LINE_KEY)).toBe('gitlab');
     // 上次检查记下的线路作废
     expect(storage.has('bbs.update.lastCheck')).toBe(false);
-    expect(updateState).toMatchObject({ updating: true, error: '', reinstallPending: false, switchTarget: 'gitee' });
+    expect(updateState).toMatchObject({ updating: true, error: '', reinstallPending: false, switchTarget: 'gitlab' });
     vi.advanceTimersByTime(RELOAD_DELAY_MS);
     expect(location.reload).toHaveBeenCalledOnce();
-  });
-
-  it('改用 GitLab 时从 GitLab 的接口确认版本，再从 GitLab 的地址安装', async () => {
-    vi.useFakeTimers();
-    const fetch = stubFetch({ gitlab: SAME_VERSION });
-    const { switchLine, updateState } = await load();
-    await switchLine('gitlab');
-    expect(urls(fetch).filter(url => !url.endsWith('/discover'))).toEqual([`${GITLAB_API}manifest.json/raw`, '/api/extensions/delete', '/api/extensions/install']);
-    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITLAB_URL, global: false });
-    expect(storage.get('bbs.update.switchedTo')).toBe('gitlab');
-    expect(updateState.error).toBe('');
   });
 
   it('改用 GitHub 时读 GitHub 上的文件确认；装在共用目录时按 global 删除和安装', async () => {
@@ -851,32 +865,45 @@ describe('更换线路', () => {
   });
 
   it.each([
-    ['浏览器读不到码云', { gitee: null }, '连不上码云'],
-    ['码云上的版本比当前旧', { gitee: { 'manifest.json': JSON.stringify({ version: '0.0.1' }) } }, '码云上还是旧版本 v0.0.1'],
-    ['只有管理员能改共用目录', { gitee: SAME_VERSION, deleteStatus: 403 }, '只有管理员账号能换线路'],
-    ['酒馆没能删除安装目录', { gitee: SAME_VERSION, deleteStatus: 500 }, '酒馆没能删除现有的安装目录（HTTP 500）'],
+    ['浏览器读不到 GitLab', { gitlab: null }, '连不上 GitLab'],
+    ['GitLab 上的版本比当前旧', { gitlab: { 'manifest.json': JSON.stringify({ version: '0.0.1' }) } }, 'GitLab 上还是旧版本 v0.0.1'],
+    ['只有管理员能改共用目录', { gitlab: SAME_VERSION, deleteStatus: 403 }, '只有管理员账号能换线路'],
+    ['酒馆没能删除安装目录', { gitlab: SAME_VERSION, deleteStatus: 500 }, '酒馆没能删除现有的安装目录（HTTP 500）'],
   ] as const)('%s时不改动现有的安装，说明原因', async (_name, routes, reason) => {
     const fetch = stubFetch(routes);
     const { switchLine, updateState } = await load();
-    await expect(switchLine('gitee')).rejects.toThrow(reason);
+    await expect(switchLine('gitlab')).rejects.toThrow(reason);
+    if (reason === '连不上 GitLab') expect(updateState.error).toContain(`再用「安装扩展」填 ${GITLAB_URL} 重新安装`);
     expect(updateState).toMatchObject({ updating: false, reinstallPending: false });
     expect(updateState.error).toContain(reason);
     expect(urls(fetch)).not.toContain('/api/extensions/install');
     expect(location.reload).not.toHaveBeenCalled();
   });
 
+  it('GitLab 的访问次数用完了（429）时照样能换：网站连得上，酒馆用 git 下载不受限；别的状态码仍当作读不到', async () => {
+    vi.useFakeTimers();
+    let fetch = stubFetch({ gitlab: 429 });
+    await (await load()).switchLine('gitlab');
+    expect(urls(fetch).filter(url => !url.endsWith('/discover'))).toEqual([`${GITLAB_API}manifest.json/raw`, '/api/extensions/delete', '/api/extensions/install']);
+    for (const status of [403, 404, 500]) {
+      fetch = stubFetch({ gitlab: status });
+      await expect((await load()).switchLine('gitlab')).rejects.toThrow('连不上 GitLab');
+      expect(urls(fetch)).not.toContain('/api/extensions/delete');
+    }
+  });
+
   it('删除后没装上时记下，窗口不能关；再试时不再删除，可以换一条线路装', async () => {
     vi.useFakeTimers();
-    let fetch = stubFetch({ gitee: SAME_VERSION, installStatus: 500 });
+    let fetch = stubFetch({ gitlab: SAME_VERSION, installStatus: 500 });
     const { closeSwitchDialog, openSwitchDialog, switchChoices, switchLine, updateState, RELOAD_DELAY_MS } = await load();
     updateState.line = 'github';
-    openSwitchDialog('gitee');
-    expect(switchChoices()).toEqual(['gitee', 'gitlab']);
-    await expect(switchLine('gitee')).rejects.toThrow('旧版本已删除，但酒馆没能从码云下载新版本');
-    expect(updateState.error).toContain(GITEE_URL);
+    openSwitchDialog();
+    expect(switchChoices()).toEqual(['gitlab']);
+    await expect(switchLine('gitlab')).rejects.toThrow('旧版本已删除，但酒馆没能从 GitLab 下载新版本');
+    expect(updateState.error).toContain(GITLAB_URL);
     expect(updateState).toMatchObject({ reinstallPending: true, updating: false, switchDialogOpen: true });
-    // 旧的已经删掉,三条线路都可以选
-    expect(switchChoices()).toEqual(['github', 'gitee', 'gitlab']);
+    // 旧的已经删掉:原来的那条也可以选;两条都连不上的,可以先装上码云留着的版本
+    expect(switchChoices()).toEqual(['github', 'gitlab', 'gitee']);
     closeSwitchDialog();
     expect(updateState.switchDialogOpen).toBe(true);
     fetch = stubFetch({});
@@ -889,13 +916,34 @@ describe('更换线路', () => {
     expect(location.reload).toHaveBeenCalledOnce();
   });
 
+  it('从 GitHub 换过来、两条线路都装不上时，先装上码云留着的版本，刷新后说明以后再换', async () => {
+    vi.useFakeTimers();
+    storage.set(LINE_KEY, 'github');
+    stubFetch({ gitlab: SAME_VERSION, installStatus: 500 });
+    let update = await load();
+    update.updateState.line = 'github';
+    await expect(update.switchLine('gitlab')).rejects.toThrow('旧版本已删除');
+    await expect(update.switchLine('github')).rejects.toThrow('旧版本已删除');
+    const fetch = stubFetch({});
+    await update.switchLine('gitee');
+    expect(urls(fetch).filter(url => !url.endsWith('/discover'))).toEqual(['/api/extensions/install']);
+    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITEE_URL, global: false });
+    expect(update.updateState).toMatchObject({ reinstallPending: false, error: '' });
+    // 停用了的码云不记成线路;刚装上,这一版不再自动催着换
+    expect(storage.has(LINE_KEY)).toBe(false);
+    expect(storage.get('bbs.update.oldAddressAsked')).toBe('1.5.3');
+    update = await load();
+    await update.announceUpdated();
+    expect(update.toast.mock.calls).toEqual([['已从码云装上棱镜宝书。码云线路停用了，请记得换线路。', 'warning']]);
+  });
+
   it('刷新后提示已改用的线路；版本变了再列出更新内容，版本没变不再说「已更新」', async () => {
     storage.set('bbs.update.from', '98.0.0');
-    storage.set('bbs.update.switchedTo', 'gitee');
+    storage.set('bbs.update.switchedTo', 'gitlab');
     stubFetch({ localReadme: README });
     let loaded = await load();
     await loaded.announceUpdated();
-    expect(loaded.toast).toHaveBeenCalledWith('已改用码云线路，之后从码云检查和安装更新。', 'success');
+    expect(loaded.toast).toHaveBeenCalledWith('已改用 GitLab 线路，之后从 GitLab 检查和安装更新。', 'success');
     expect(loaded.updateState.updatedDialogOpen).toBe(true);
     expect(storage.has('bbs.update.switchedTo')).toBe(false);
     storage.set('bbs.update.from', PLUGIN_VERSION);
@@ -903,10 +951,6 @@ describe('更换线路', () => {
     loaded = await load();
     await loaded.announceUpdated();
     expect(loaded.toast.mock.calls).toEqual([['已改用 GitHub 线路，之后从 GitHub 检查和安装更新。', 'success']]);
-    storage.set('bbs.update.switchedTo', 'gitlab');
-    loaded = await load();
-    await loaded.announceUpdated();
-    expect(loaded.toast.mock.calls).toEqual([['已改用 GitLab 线路，之后从 GitLab 检查和安装更新。', 'success']]);
   });
 });
 
@@ -929,22 +973,19 @@ describe('安装来源是 GitHub 改名前的旧地址', () => {
     expect(isFormerRepo(null)).toBe(false);
   });
 
-  it('已是最新时记下旧地址，3 小时内刷新页面沿用；换到新地址后不再算旧地址', async () => {
+  it('已是最新时提醒；刷新页面后重新问酒馆，不沿用上次的：在别处换到新地址后不再提醒', async () => {
     const fetch = stubFetch({ version: installed });
     let update = await load();
     expect(await update.checkForUpdate()).toBe('up-to-date');
     expect(update.updateState).toMatchObject({ line: 'github', oldAddress: true, available: false });
+    expect(update.updatePrompt()).toBe('switch');
     expect(external(fetch)).toEqual([]);
 
-    const again = stubFetch({ version: installed });
+    stubFetch({ version: { ...installed, remoteUrl: REPO_URL } });
     update = await load();
     expect(await update.checkForUpdate()).toBe('up-to-date');
-    expect(update.updateState).toMatchObject({ line: 'github', oldAddress: true });
-    expect(urls(again)).toEqual([]);
-
-    stubFetch({ version: { ...installed, remoteUrl: REPO_URL } });
-    expect(await update.checkForUpdate(true)).toBe('up-to-date');
     expect(update.updateState).toMatchObject({ line: 'github', oldAddress: false });
+    expect(update.updatePrompt()).toBe('');
   });
 
   it('有没有新版本只看新地址：旧地址上多了提交、新地址没有更新的版本时，算已是最新', async () => {
@@ -973,20 +1014,20 @@ describe('安装来源是 GitHub 改名前的旧地址', () => {
   });
 
   it('酒馆连不上旧地址时照常推荐别的线路，不提醒换地址', async () => {
-    stubFetch({ versionText: FETCH_ERROR.replace(REPO_URL, OLD_URL), gitee: SAME_VERSION });
-    const { checkForUpdate, hasUpdatePrompt, updateState } = await load();
+    stubFetch({ versionText: FETCH_ERROR.replace(REPO_URL, OLD_URL), gitlab: SAME_VERSION });
+    const { checkForUpdate, updatePrompt, updateState } = await load();
     updateState.oldAddress = true;
     expect(await checkForUpdate()).toBe('up-to-date');
-    expect(updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitee', oldAddress: false });
-    expect(hasUpdatePrompt()).toBe(false);
+    expect(updateState).toMatchObject({ line: 'github', sourceUnreachable: true, mirror: 'gitlab', oldAddress: false });
+    expect(updatePrompt()).toBe('');
   });
 
-  it('打开宝书时弹出「更换线路」窗口，默认选 GitHub，三条都能选；每个版本只自动提醒一次', async () => {
+  it('打开宝书时弹出「更换线路」窗口，默认选 GitHub，两条都能选；每个版本只自动提醒一次', async () => {
     let update = await load();
     Object.assign(update.updateState, { line: 'github', oldAddress: true });
     update.showUpdateDialogOnce();
     expect(update.updateState).toMatchObject({ dialogOpen: false, switchDialogOpen: true, switchTarget: 'github' });
-    expect(update.switchChoices()).toEqual(['github', 'gitee', 'gitlab']);
+    expect(update.switchChoices()).toEqual(['github', 'gitlab']);
     update.closeSwitchDialog();
     update.showUpdateDialogOnce();
     expect(update.updateState.switchDialogOpen).toBe(false);
@@ -1010,11 +1051,11 @@ describe('安装来源是 GitHub 改名前的旧地址', () => {
 
     update = await load();
     Object.assign(update.updateState, { line: 'github', oldAddress: true, updatedDialogOpen: true });
-    expect(update.hasUpdatePrompt()).toBe(false);
+    expect(update.updatePrompt()).toBe('');
     update.showUpdateDialogOnce();
     expect(update.updateState.switchDialogOpen).toBe(false);
     update.closeUpdatedDialog();
-    expect(update.hasUpdatePrompt()).toBe(true);
+    expect(update.updatePrompt()).toBe('switch');
     update.showUpdateDialogOnce();
     expect(update.updateState.switchDialogOpen).toBe(true);
   });
@@ -1024,7 +1065,7 @@ describe('安装来源是 GitHub 改名前的旧地址', () => {
     const fetch = stubFetch({ raw: null });
     const { switchLine, updateState } = await load();
     Object.assign(updateState, { line: 'github', oldAddress: true });
-    await expect(switchLine('gitee')).rejects.toThrow('连不上码云');
+    await expect(switchLine('gitlab')).rejects.toThrow('连不上 GitLab');
     expect(urls(fetch)).not.toContain('/api/extensions/delete');
     await switchLine('github');
     expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: 'https://github.com/prismfox/ST-Prism-Book', global: false });
@@ -1037,6 +1078,186 @@ describe('安装来源是 GitHub 改名前的旧地址', () => {
     Object.assign(updateState, { line: 'github', oldAddress: true });
     await expect(switchLine('github')).rejects.toThrow('还是旧版本 v0.0.1');
     expect(urls(fetch)).not.toContain('/api/extensions/delete');
+  });
+});
+
+describe('从停用了的码云安装的', () => {
+  /** 酒馆去码云查:那里不再有新版本,总说「已是最新」 */
+  const installed = { currentBranchName: 'main', currentCommitHash: 'abc1234', isUpToDate: true, remoteUrl: GITEE_URL };
+  const SAME_VERSION = { 'manifest.json': JSON.stringify({ version: PLUGIN_VERSION }), 'README.md': README };
+  const GITEE_ERROR = FETCH_ERROR.replace(REPO_URL, GITEE_URL + '.git').replace('github.com port', 'gitee.com port');
+  const toGitee = (fetch: ReturnType<typeof stubFetch>) => external(fetch).filter(url => /gitee/i.test(url));
+
+  it('酒馆说「已是最新」不算数：浏览器从 GitLab 和 GitHub 读到新版本照样提示，说明和更新记录都取自那里，不向码云发请求', async () => {
+    for (const isUpToDate of [true, false]) {
+      const fetch = stubFetch({ version: { ...installed, isUpToDate }, gitlab: NEW_RELEASE, raw: NEW_RELEASE });
+      const { checkForUpdate, defaultSwitchTarget, updateState } = await load();
+      expect(await checkForUpdate()).toBe('available');
+      expect(updateState).toMatchObject({ line: 'gitee', oldAddress: true, sourceUnreachable: false, mirror: 'gitlab', latest: '99.0.0', changelogUrl: `${GITLAB_URL}/-/blob/main/CHANGELOG.md` });
+      expect(updateState.notes.map(n => n.version)).toEqual(['99.0.0', '98.1.0']);
+      expect(defaultSwitchTarget()).toBe('gitlab');
+      expect(toGitee(fetch)).toEqual([]);
+    }
+  });
+
+  it('GitLab 连不上时换到 GitHub；GitLab 连得上就不再读 GitHub', async () => {
+    stubFetch({ version: installed, gitlab: null, raw: NEW_RELEASE });
+    let update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(update.updateState).toMatchObject({ mirror: 'github', latest: '99.0.0', changelogUrl: 'https://github.com/prismfox/ST-Prism-Book/blob/main/CHANGELOG.md' });
+    expect(update.defaultSwitchTarget()).toBe('github');
+    const fetch = stubFetch({ version: installed, gitlab: NEW_RELEASE, raw: NEW_RELEASE });
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(external(fetch).sort()).toEqual([`${GITLAB_API}README.md/raw`, `${GITLAB_API}manifest.json/raw`]);
+  });
+
+  it('结论出来之前不弹窗口；提醒过这一版、又查到新版本时，更新窗口照样弹', async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>(resolve => { answer = resolve; });
+    const fetch = stubFetch({ version: installed, gitlab: NEW_RELEASE });
+    const reply = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url, init) => { if (url.startsWith(GITLAB_API)) await waiting; return reply(url, init); });
+    storage.set('bbs.update.oldAddressAsked', PLUGIN_VERSION);
+    const { checkForUpdate, showUpdateDialogOnce, updatePrompt, updateState } = await load();
+    const task = checkForUpdate();
+    await vi.waitFor(() => expect(external(fetch)).not.toHaveLength(0));
+    expect(updatePrompt()).toBe('');
+    answer();
+    expect(await task).toBe('available');
+    expect(updatePrompt()).toBe('update');
+    showUpdateDialogOnce();
+    expect(updateState).toMatchObject({ dialogOpen: true, switchDialogOpen: false });
+  });
+
+  it('GitLab 的访问次数用完了时仍推荐 GitLab，版本号和说明改从别处读', async () => {
+    stubFetch({ version: installed, gitlab: 429, raw: NEW_RELEASE });
+    let update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(update.updateState).toMatchObject({ mirror: 'gitlab', latest: '99.0.0' });
+    stubFetch({ version: installed, gitlab: 429, raw: null, jsdelivr: NEW_RELEASE });
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(update.updateState).toMatchObject({ mirror: 'gitlab', latest: '99.0.0' });
+    expect(update.defaultSwitchTarget()).toBe('gitlab');
+  });
+
+  it('没有新版本时也提醒换线路：打开宝书弹出窗口，默认选 GitLab，两条都能选，每个版本只自动提醒一次；刷新页面后重新问酒馆', async () => {
+    stubFetch({ version: installed, gitlab: SAME_VERSION, raw: SAME_VERSION });
+    let update = await load();
+    expect(await update.checkForUpdate()).toBe('up-to-date');
+    expect(update.updateState).toMatchObject({ line: 'gitee', oldAddress: true, available: false, sourceUnreachable: false });
+    expect(update.updatePrompt()).toBe('switch');
+    update.showUpdateDialogOnce();
+    expect(update.updateState).toMatchObject({ dialogOpen: false, switchDialogOpen: true, switchTarget: 'gitlab' });
+    expect(update.switchChoices()).toEqual(['github', 'gitlab']);
+
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('up-to-date');
+    expect(update.updateState).toMatchObject({ line: 'gitee', oldAddress: true, mirror: 'gitlab' });
+    update.showUpdateDialogOnce();
+    expect(update.updateState.switchDialogOpen).toBe(false);
+
+    // 在「管理扩展」或别的设备上换到了 GitLab:马上认出来,不再说停用
+    storage.delete('bbs.update.oldAddressAsked');
+    stubFetch({ version: { ...installed, remoteUrl: GITLAB_URL } });
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('up-to-date');
+    expect(update.updateState).toMatchObject({ line: 'gitlab', oldAddress: false });
+    expect(update.updatePrompt()).toBe('');
+  });
+
+  it('哪条线路都读不到时算没查成，照样提醒换线路', async () => {
+    stubFetch({ version: installed, gitlab: null, raw: null });
+    const { checkForUpdate, defaultSwitchTarget, updatePrompt, updateState } = await load();
+    expect(await checkForUpdate()).toBe('failed');
+    expect(updateState).toMatchObject({ line: 'gitee', oldAddress: true, available: false });
+    expect(updatePrompt()).toBe('switch');
+    expect(defaultSwitchTarget()).toBe('gitlab');
+  });
+
+  it('酒馆连不上码云、报错里有码云的地址时一样处理，不说「连不上」', async () => {
+    const fetch = stubFetch({ versionText: GITEE_ERROR, gitlab: NEW_RELEASE, raw: NEW_RELEASE });
+    const { checkForUpdate, updateState } = await load();
+    expect(await checkForUpdate()).toBe('available');
+    expect(updateState).toMatchObject({ line: 'gitee', oldAddress: true, sourceUnreachable: false, mirror: 'gitlab' });
+    expect(toGitee(fetch)).toEqual([]);
+  });
+
+  it('TT 酒馆连不上码云时记成认不出：一天内不再让它去连，也不照旧的记录说停用（可能在别处换过了），有新版本照样推荐 GitLab', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('__TAURI_RUNNING__', true);
+    stubFetch({ versionText: TT_GITEE_ERROR, gitlab: NEW_RELEASE });
+    let update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(update.updateState).toMatchObject({ line: 'gitee', oldAddress: true, mirror: 'gitlab' });
+    expect(JSON.parse(storage.get(UNREACHABLE_KEY)!)).toMatchObject({ source: 'unknown' });
+    const fetch = stubFetch({ gitlab: NEW_RELEASE });
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('available');
+    expect(urls(fetch)).not.toContain('/api/extensions/version');
+    expect(update.updateState).toMatchObject({ line: '', oldAddress: false, sourceUnreachable: true, mirror: 'gitlab' });
+    vi.advanceTimersByTime(update.HOST_RETRY_INTERVAL_MS);
+    stubFetch({ version: { ...installed, remoteUrl: GITLAB_URL } });
+    update = await load();
+    expect(await update.checkForUpdate()).toBe('up-to-date');
+    expect(update.updateState).toMatchObject({ line: 'gitlab', oldAddress: false, sourceUnreachable: false });
+  });
+
+  it('手动检查：已是最新时说明码云停用了、从哪里换', async () => {
+    stubFetch({ version: installed, gitlab: SAME_VERSION, raw: SAME_VERSION });
+    const { checkUpdateNow, toast } = await load();
+    expect(await checkUpdateNow()).toBe('up-to-date');
+    expect(toast.mock.calls).toEqual([[`已经是最新版本 v${PLUGIN_VERSION}。码云线路停用了，以后的新版本从 GitLab 安装，请点设置页最下面的「更换线路…」换过去。`, 'success']]);
+  });
+
+  it('换到 GitLab：删除旧的、从 GitLab 重新安装，之后就是 GitLab 线路', async () => {
+    vi.useFakeTimers();
+    const fetch = stubFetch({ version: installed, gitlab: SAME_VERSION, raw: SAME_VERSION });
+    const { checkForUpdate, openSwitchDialog, switchLine, updateState } = await load();
+    await checkForUpdate();
+    openSwitchDialog();
+    await switchLine(updateState.switchTarget);
+    expect(bodyOf(fetch, '/api/extensions/install')).toEqual({ url: GITLAB_URL, global: false });
+    expect(storage.get(LINE_KEY)).toBe('gitlab');
+    expect(toGitee(fetch)).toEqual([]);
+
+    stubFetch({ version: { ...installed, remoteUrl: GITLAB_URL } });
+    const after = await load();
+    expect(await after.checkForUpdate()).toBe('up-to-date');
+    expect(after.updateState).toMatchObject({ line: 'gitlab', oldAddress: false });
+    expect(after.updatePrompt()).toBe('');
+  });
+
+  it('浏览器读不到要换的线路时不动现有的安装', async () => {
+    const fetch = stubFetch({ gitlab: null });
+    const { switchLine, updateState } = await load();
+    Object.assign(updateState, { line: 'gitee', oldAddress: true });
+    await expect(switchLine('gitlab')).rejects.toThrow('没有改动现有的安装');
+    expect(urls(fetch)).not.toContain('/api/extensions/delete');
+  });
+
+  it('平时不列码云，旧的删掉、新的没装上时才列', async () => {
+    stubFetch({ gitlab: SAME_VERSION, installStatus: 500 });
+    const { switchChoices, switchLine, updateState } = await load();
+    Object.assign(updateState, { line: 'gitee', oldAddress: true, mirror: 'gitlab' });
+    expect(switchChoices()).toEqual(['github', 'gitlab']);
+    await expect(switchLine('gitlab')).rejects.toThrow('旧版本已删除');
+    expect(switchChoices()).toEqual(['github', 'gitlab', 'gitee']);
+  });
+
+  it('1.5.2 及以前推荐到码云的人，装上后也说清楚码云停用了，关掉更新说明再提醒换', async () => {
+    storage.set('bbs.update.from', '98.0.0');
+    storage.set('bbs.update.switchedTo', 'gitee');
+    stubFetch({ version: installed, gitlab: SAME_VERSION, localReadme: README });
+    const { announceUpdated, checkForUpdate, closeUpdatedDialog, toast, updatePrompt, updateState } = await load();
+    await announceUpdated();
+    expect(toast.mock.calls).toEqual([['已从码云装上棱镜宝书。码云线路停用了，请记得换线路。', 'warning']]);
+    expect(await checkForUpdate()).toBe('up-to-date');
+    expect(updateState.updatedDialogOpen).toBe(true);
+    expect(updatePrompt()).toBe('');
+    closeUpdatedDialog();
+    expect(updatePrompt()).toBe('switch');
   });
 });
 
@@ -1067,10 +1288,10 @@ describe('更新窗口', () => {
     const { closeSwitchDialog, openSwitchDialog, openUpdateDialog, switchChoices, updateState } = await load();
     openUpdateDialog();
     openSwitchDialog();
-    expect(updateState).toMatchObject({ dialogOpen: false, switchDialogOpen: true, switchTarget: 'gitee' });
+    expect(updateState).toMatchObject({ dialogOpen: false, switchDialogOpen: true, switchTarget: 'gitlab' });
     closeSwitchDialog();
     expect(updateState.switchDialogOpen).toBe(false);
-    for (const [line, choices, target] of [['github', ['gitee', 'gitlab'], 'gitee'], ['gitee', ['github', 'gitlab'], 'gitlab'], ['gitlab', ['github', 'gitee'], 'gitee']] as const) {
+    for (const [line, choices, target] of [['github', ['gitlab'], 'gitlab'], ['gitlab', ['github'], 'github']] as const) {
       updateState.line = line;
       openSwitchDialog();
       expect(switchChoices()).toEqual(choices);
@@ -1079,14 +1300,6 @@ describe('更新窗口', () => {
     updateState.updating = true;
     closeSwitchDialog();
     expect(updateState.switchDialogOpen).toBe(true);
-  });
-
-  it('默认改用的线路：酒馆连不上时用这次读到最新版的那条，连得上时回到固定次序', async () => {
-    const { defaultSwitchTarget, updateState } = await load();
-    Object.assign(updateState, { line: 'gitee', mirror: 'github', sourceUnreachable: true });
-    expect(defaultSwitchTarget()).toBe('github');
-    updateState.sourceUnreachable = false;
-    expect(defaultSwitchTarget()).toBe('gitlab');
   });
 
   it('「更新完成」窗口可以关闭', async () => {

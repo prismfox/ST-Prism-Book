@@ -19,9 +19,10 @@ import { discussionState, loadOutlineDiscussion, DISCUSSION_DATA_KEY, clearOutli
 import { buildDiscussionContext, recentDiscussion, discussionReply } from './discussionContext';
 import {
   OUTLINE_DATA_KEY, outlineState, loadOutline, outlineStorageCurrent, outlineSourceCurrent,
-  saveOutlineDraft, activateOutlineDraft, setOutlineChapter, setOutlineEnabled, setOutlineExitCriteria,
+  saveOutlineDraft, activateOutlineDraft, deleteOutline, setOutlineChapter, setOutlineEnabled, setOutlineExitCriteria,
   reconfirmOutline, commitGeneratedOutline,
 } from './store';
+import { checkOutlineProgress, outlineProgress, progressForCurrentStage, resetOutlineProgress } from './progress';
 import {
   OUTLINE_INJECT_KEY, outlineRun, generateOutline, cancelOutline,
   buildOutlineInjection, refreshOutlineInjection, bindOutlineLifecycle, unbindOutlineLifecycle,
@@ -493,6 +494,74 @@ describe('真实 core：草稿、确认、独立注入与阶段控制', () => {
   });
 });
 
+describe('删除草稿和已确认的规划', () => {
+  it('删除草稿：只去掉草稿，已确认的规划、注入、讨论和正文都不变，重新载入后也没有', async () => {
+    bindOutlineLifecycle(); await active(); const d = await draft('不满意的草稿');
+    completion.mockResolvedValueOnce('可以先缓一缓。'); await sendOutlineDiscussion('太赶了', 'draft');
+    const plan = copy(outlineState.active), injection = latestInjection(), talk = copy(discussionState.messages), chat = copy(ctx.chat);
+    await deleteOutline('draft', d.id);
+    expect(outlineState.draft).toBeNull(); expect(saved()).toEqual({ version: 1, draft: null, active: plan });
+    expect(latestInjection()).toBe(injection); expect(discussionState.messages).toEqual(talk); expect(ctx.chat).toEqual(chat);
+    loadOutline(); expect(outlineState.draft).toBeNull(); expect(outlineState.active).toEqual(plan); expect(outlineState.issue).toBe('');
+  });
+
+  it('参考的正文改过、不能再加入计划的草稿也能删', async () => {
+    const d = await draft(); ctx.chat[1].mes = '她转身离开。';
+    expect(outlineSourceCurrent(d)).toBe(false); await expect(activateOutlineDraft(d.id)).rejects.toThrow('已变化');
+    await deleteOutline('draft', d.id); expect(outlineState.draft).toBeNull();
+  });
+
+  it('删除规划：正文马上不再带上它，草稿留着，可以重新加入', async () => {
+    bindOutlineLifecycle(); const plan = await active(); const d = copy(outlineState.draft!);
+    expect(latestInjection()).toContain('阶段一独有目标');
+    await deleteOutline('active', plan.id);
+    expect(latestInjection()).toBe(''); expect(saved()).toEqual({ version: 1, draft: d, active: null });
+    await activateOutlineDraft(d.id); expect(latestInjection()).toContain('阶段一独有目标');
+  });
+
+  it('已结束的规划也能删；两份都删掉后聊天里不留规划数据，还能照常重新做', async () => {
+    const plan = await active(); await setOutlineChapter(2);
+    await deleteOutline('active', plan.id); await deleteOutline('draft', plan.id);
+    expect(ctx.chatMetadata).not.toHaveProperty(OUTLINE_DATA_KEY); expect(outlineStorageCurrent()).toBe(true);
+    expect(ctx.chatMetadata.unrelated).toEqual({ untouched: true });
+    await draft('重新来过'); expect(saved().draft?.content.title).toBe('重新来过');
+  });
+
+  it('确认时看到的那份已经换掉、或已经没有了，就不删', async () => {
+    const old = await draft('旧草稿'); const now = await draft('刚保存的'); const calls = vi.mocked(ctx.saveMetadata).mock.calls.length;
+    await expect(deleteOutline('draft', old.id)).rejects.toThrow('草稿已经变了');
+    await expect(deleteOutline('active', now.id)).rejects.toThrow('规划已经变了');
+    expect(outlineState.draft).toEqual(now); expect(ctx.saveMetadata).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each(['draft', 'active'] as const)('删除 %s 时没存上：两份都原样保留，再删一次可以', async kind => {
+    bindOutlineLifecycle(); const plan = await active(); if (kind === 'draft') await deleteOutline('active', plan.id);
+    const before = ctx.chatMetadata[OUTLINE_DATA_KEY], state = copy(saved()), injection = latestInjection();
+    vi.mocked(ctx.saveMetadata).mockRejectedValueOnce(new Error('disk full'));
+    await expect(deleteOutline(kind, plan.id)).rejects.toThrow('保存失败');
+    expect(ctx.chatMetadata[OUTLINE_DATA_KEY]).toBe(before); expect(saved()).toEqual(state);
+    expect(outlineState[kind]?.id).toBe(plan.id); expect(latestInjection()).toBe(injection);
+    await deleteOutline(kind, plan.id); expect(outlineState[kind]).toBeNull(); expect(outlineState.issue).toBe('');
+  });
+
+  it('删最后一份的保存途中，别处写进来的规划不会被删掉', async () => {
+    const d = await draft(); const wait = deferred<void>(); vi.mocked(ctx.saveMetadata).mockReturnValueOnce(wait.promise);
+    const task = deleteOutline('draft', d.id); const external = { version: 1, draft: { ...copy(d), id: '别处写的' }, active: null };
+    ctx.chatMetadata[OUTLINE_DATA_KEY] = external; wait.resolve();
+    await expect(task).rejects.toThrow('其它操作修改'); expect(ctx.chatMetadata[OUTLINE_DATA_KEY]).toBe(external);
+    expect(outlineState.draft?.id).toBe('别处写的');
+  });
+
+  it('删除规划时正在检查推进条件：检查作废，迟到的结果不采用', async () => {
+    const plan = await active(); const wait = deferred<string>(); completion.mockReturnValueOnce(wait.promise);
+    const task = checkOutlineProgress(); expect(outlineProgress.busy).toBe(true);
+    await deleteOutline('active', plan.id); resetOutlineProgress();
+    expect(outlineProgress.busy).toBe(false); expect(completion.mock.calls.at(-1)![2]!.signal!.aborted).toBe(true);
+    wait.resolve('{"met":true,"reason":"已经满足"}'); expect(await task).toBe(false);
+    expect(outlineProgress.met).toBeNull(); expect(progressForCurrentStage()).toBe(false);
+  });
+});
+
 describe('真实 store：保存事务、只读和并发版本保护', () => {
   it('首次保存失败移除临时 metadata；重试仍可成功', async () => {
     vi.mocked(ctx.saveMetadata).mockRejectedValueOnce(new Error('disk full'));
@@ -540,7 +609,7 @@ describe('真实 store：保存事务、只读和并发版本保护', () => {
   ('未知格式只读，所有写入口和生成均不能覆盖：%j', async raw => {
     ctx.chatMetadata[OUTLINE_DATA_KEY] = raw; loadOutline();
     expect(outlineState.issue).toContain('只读保护'); expect(buildOutlineInjection()).toBe('');
-    for (const write of [() => draft(), () => activateOutlineDraft('any'), () => setOutlineEnabled(true),
+    for (const write of [() => draft(), () => activateOutlineDraft('any'), () => deleteOutline('draft', 'any'), () => deleteOutline('active', 'any'), () => setOutlineEnabled(true),
       () => setOutlineChapter(0), () => reconfirmOutline(), () => commitGeneratedOutline(generatedDraft(), outlineState.revision)]) {
       await expect(write()).rejects.toThrow('只读保护');
     }

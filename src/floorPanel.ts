@@ -12,7 +12,7 @@
 import { createApp, reactive, type App } from 'vue';
 import FloorPanel from '@/components/FloorPanel.vue';
 import { getContext } from '@/st/context';
-import { guardEditableArrowKeys } from '@/st/keyboard';
+import { guardEditableKeys } from '@/st/keyboard';
 import { attachSharedStyles, ensureSharedSheet, SHADOW_HOST_CLASS } from '@/st/shadowStyles';
 import { isRealAiReply } from '@/memory/engine';
 import { apiSettings, engineActiveHere } from '@/api/settings';
@@ -86,7 +86,7 @@ function injectFloor(idx: number): void {
   host.className = `${HOST_CLASS} ${SHADOW_HOST_CLASS}`;
   host.setAttribute('data-bbs-fp-floor', String(idx));
   const root = host.attachShadow({ mode: 'open' });
-  guardEditableArrowKeys(root);
+  guardEditableKeys(root);
   attachSharedStyles(root);
   const container = document.createElement('div');
   root.appendChild(container);

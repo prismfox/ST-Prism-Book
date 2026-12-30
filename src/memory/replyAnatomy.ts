@@ -5,10 +5,13 @@
  * （汉字→字、英文字母→a、数字→0，只留标点、换行、标签名和键名）。不返回任何一段原文。
  *
  * 提取步骤与 json.ts 的 extractJsonObject 一一对应，另外记下每一步落在原回复的什么位置：
+ * 去掉最终 JSON 后面多写的闭合标签（strayThinkCloseAt，两边用同一个函数）→
  * 去掉闭合的思考块 → 开头是没闭合的思考标签时放弃 → 截掉最后一个 </think(ing)> 及之前 → 只取第一个代码块 →
  * 第一个 { 到最后一个 } → 原样、修引号逗号、补转义、修完再补转义，共四次解析。
  * 改 extractJsonObject 时这里要一起改；replyAnatomy.test.ts 里有逐条对拍。
  */
+
+import { strayThinkCloseAt } from './json';
 
 /* ============ 名字：只认短的 ASCII 标识符 ============ */
 
@@ -657,6 +660,8 @@ function traceExtract(raw: string): Trace {
   if (!raw) return t;
   let x = trimmed(identity(raw));
   if (!x.s) return t;
+  const stray = strayThinkCloseAt(x.s);
+  if (stray >= 0) x = trimmed(sub(x, 0, stray));
   x = trimmed(removeAll(x, /<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, t.thinkBlocks));
   if (/^<think(?:ing)?\b/i.test(x.s)) {
     t.outcome = 'unclosed-think';

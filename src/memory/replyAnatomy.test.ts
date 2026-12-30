@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { escapeStrayQuotes, extractJsonObject } from './json';
+import { escapeStrayQuotes, extractJsonObject, strayThinkCloseAt } from './json';
 import {
   analyzeReply, charClass, charCount, charPos, findTags, formatPath, formatTags, mirrorEscape, mirrorExtract, removedTags,
   safeKeyName, safeTagName, scanJson, shapeOf, summarizeTags, tagTotal, textShape, validationLabel,
@@ -252,7 +252,10 @@ describe('提取过程与 extractJsonObject 一致', () => {
     '想。</thinking>{"summary":"x"}', '想</think>甲</thinking>{"summary":"x"}', '{"summary":"甲</thinking>乙"}', '```json\n{"summary":"x"}\n```',
     '```\n{"a":1}\n```\n```json\n{"summary":"x"}\n```', '前言 {"summary":"x"} 后记', '{"summary":"x",}', '{“summary”:“x”}', '{"summary":"他说"好"呀"}',
     '{"summary":"他说"好", 然后"}', '{"summary":"甲\n乙"}', 'İ</think>{"summary":"x"}', 'İİ</THINK>{"summary":"x"}', '{&quot;summary&quot;:1}',
-    '"{\\"summary\\":\\"x\\"}"', '}{', '{"a":1}{"b":2}', '<think>{"summary":"思考里"}</think>', ' {"summary":"x"} ',
+    '"{\\"summary\\":\\"x\\"}"', '}{', '{"a":1}{"b":2}', '<think>{"summary":"思考里"}</think>',
+    // 最终 JSON 后面多写的闭合标签(json.ts 的 strayThinkCloseAt)
+    '想。</thinking>{"summary":"x"}</thinking>', '<think>想</think>{"summary":"x"}</think>\n', '想。</thinking>\n```json\n{"summary":"x"}\n```\n</THINKING></think> ',
+    '想{"summary":"草稿"}</thinking>', '{"summary":"草稿"}</thinking>', '想</thinking>再想{"summary":"x"}</thinking>', '想</thinking>{"summary":"x"}后记</thinking>', '想</thinking></thinking>', ' {"summary":"x"} ',
   ];
 
   it('固定的一批', () => {
@@ -268,6 +271,23 @@ describe('提取过程与 extractJsonObject 一致', () => {
       expect(mirrorExtract(s), JSON.stringify(s)).toEqual(extractJsonObject(s));
     }
   });
+
+  it('随机拼接：以闭合标签结尾的（走到 strayThinkCloseAt 那一步）', () => {
+    const r = rng(1230);
+    const parts = ['<think>', '</think>', '<thinking>', '</thinking>', '<THINK x="1">', '```json\n', '```', '\n', ' ', '{', '}', '"summary"', ':', '"文字"', ',', '说', 'İ',
+      '{"summary":"x"}', '{"summary":"y",}', '{"a":[1,2]}', '想。'];
+    const results = ['{"summary":"x"}', '\n{"summary":"他说"好"呀"}\n', '```json\n{"summary":"x"}\n```', '{"a":1} 文字 {"b":2}', '{“summary”:“x”}'];
+    const closes = ['</thinking>', '</think>', '</THINKING>\n</thinking>', ' </thinking> '];
+    let reached = 0;
+    for (let n = 0; n < 4000; n++) {
+      const s = glue(r, parts, 8) + closes[Math.floor(r() * closes.length)] + results[Math.floor(r() * results.length)] + closes[Math.floor(r() * closes.length)];
+      if (strayThinkCloseAt(s.trim()) >= 0) reached++;
+      expect(mirrorExtract(s), JSON.stringify(s)).toEqual(extractJsonObject(s));
+      // 带位置的那套分析在这种回复上也要走得通
+      expect(() => floor(s), JSON.stringify(s)).not.toThrow();
+    }
+    expect(reached).toBeGreaterThan(400);
+  }, 120_000);
 
   it('补转义：结果与 escapeStrayQuotes 相同，每个字符都对得回原位置', () => {
     const r = rng(11);

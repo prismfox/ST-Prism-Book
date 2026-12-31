@@ -121,7 +121,7 @@ const name = computed(() => (props.row.imported ? '导入的旧总结' : props.r
   .bbs-summary-day { flex: 1 0 50%; }
   .bbs-summary-day + .bbs-summary-time { margin-top: 0; }
   .bbs-summary-body { padding-right: 0; }
-  .bbs-summary-text { line-height: 1.85; }
+  .bbs-summary-text { line-height: calc(1.85 + var(--bbs-read-lh-shift)); }
   .bbs-summary-acts, .bbs-summary-card.is-same-day .bbs-summary-acts { top: -6px; right: -10px; }
   .bbs-summary-card.is-deep::before { top: 28px; bottom: 26px; left: -14px; }
 }

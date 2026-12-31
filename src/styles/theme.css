@@ -15,8 +15,14 @@
   --bbs-ease: cubic-bezier(.22,.61,.36,1); --bbs-spring: cubic-bezier(.34,1.56,.64,1); --bbs-dur: .16s;
   /* 页头大标题、页内小节标题、名字（窄屏、平板小一号）；控件与图标按钮高度（窄屏、触屏加高） */
   --bbs-fs-page: 38px; --bbs-fs-section: 22px; --bbs-fs-name: 21px;
-  /* 长文字的字号和行距：摘要、总结、局势用 read，札记、世界书建议、对比用 read-2 */
-  --bbs-read: 17px; --bbs-read-lh: 1.9; --bbs-read-2: 16px;
+  /* 长文字的字号和行距：摘要、总结、局势用 read，札记、世界书建议、对比用 read-2。
+     -base 是各种宽度下原本的数（窄一些的宽度在下面的断点里改），-shift 是设置里「阅读字号」加减的量，默认不加不减。
+     另有自己字号的长文字（楼层面板、札记卡片、编辑框）在原来的数上加同样的 -shift。字号最小到 12px。 */
+  --bbs-read-base: 17px; --bbs-read-lh-base: 1.9; --bbs-read-2-base: 16px;
+  --bbs-read-shift: 0px; --bbs-read-lh-shift: 0;
+  --bbs-read: max(12px, var(--bbs-read-base) + var(--bbs-read-shift));
+  --bbs-read-lh: calc(var(--bbs-read-lh-base) + var(--bbs-read-lh-shift));
+  --bbs-read-2: max(12px, var(--bbs-read-2-base) + var(--bbs-read-shift));
   --bbs-control-h: 38px; --bbs-control-h-sm: 34px; --bbs-icon-btn: 36px;
   --bbs-orb-shadow: drop-shadow(0 2px 4px #11182026);
   /* 原生下拉的箭头：中灰，深浅底都看得清 */
@@ -114,14 +120,20 @@
 @media (max-width: 900px) { .bbs-root { --bbs-page-pad: 36px; } }
 /* 平板（竖放，和差不多宽的窗口）：字小一到两号，一行多放些字；窗口多占些屏幕 */
 @media (min-width: 641px) and (max-width: 1100px) {
-  .bbs-root { --bbs-fs-page: 34px; --bbs-fs-section: 20px; --bbs-fs-name: 19px; --bbs-read: 15px; --bbs-read-lh: 1.8; --bbs-read-2: 15px; --bbs-win-max-h: 90vh; }
+  .bbs-root { --bbs-fs-page: 34px; --bbs-fs-section: 20px; --bbs-fs-name: 19px; --bbs-read-base: 15px; --bbs-read-lh-base: 1.8; --bbs-read-2-base: 15px; --bbs-win-max-h: 90vh; }
   @supports (height: 1dvh) { .bbs-root { --bbs-win-max-h: 92dvh; } }
 }
 /* 平板横放：和电脑一样宽，长文字收小一号，窗口加高 */
 @media (min-width: 1101px) and (pointer: coarse) {
-  .bbs-root { --bbs-read: 16px; --bbs-read-lh: 1.85; }
+  .bbs-root { --bbs-read-base: 16px; --bbs-read-lh-base: 1.85; }
   @supports (height: 1dvh) { .bbs-root { --bbs-win-max-h: 92dvh; } }
 }
+/* 阅读字号（设置 → 基本设置，档位见 state/ui.ts 的 READ_SIZES）：在各种宽度原本的字号上加减；调小时行距也收一点，调大时行距的倍数不变。
+   默认那一档不写规则，显示和没有这一项时一样。 */
+.bbs-root[data-read-size='xs'] { --bbs-read-shift: -4px; --bbs-read-lh-shift: -.2; }
+.bbs-root[data-read-size='sm'] { --bbs-read-shift: -2px; --bbs-read-lh-shift: -.1; }
+.bbs-root[data-read-size='lg'] { --bbs-read-shift: 2px; }
+.bbs-root[data-read-size='xl'] { --bbs-read-shift: 4px; }
 @media (max-width: 640px) { .bbs-root { --bbs-page-pad: 22px; --bbs-radius-win: 26px; --bbs-fs-page: 32px; } }
 @media (max-width: 360px) { .bbs-root { --bbs-page-pad: 17px; } }
 /* 窄屏和触屏（含横屏平板）：控件与图标按钮加高，便于点按。 */

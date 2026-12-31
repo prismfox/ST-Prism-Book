@@ -10,6 +10,7 @@ import { NPC_AFFINITY_FIELDS, affinityLevelFromInput } from '@/memory/npcRelatio
 import { editLeafFull } from '@/memory/apply';
 import type { DeltaTag } from '@/memory/deltaTags';
 import type { JsonValue, LeafExtra, StoredDelta, VarOp } from '@/memory/types';
+import { ui } from '@/state/ui';
 
 // 角色可编辑的文本字段注册表:统一驱动「展示副文本 / 编辑载入 / 保存 / 按需渲染输入框」,
 // 一处定义,避免多处重复且保证一致。key=NpcDelta 字段名,draft=edit 草稿字段名,label=展示/占位。
@@ -128,6 +129,10 @@ export function useLeafEdit(opts: {
   function onTextInput(e: Event) {
     autosize(e.target as HTMLTextAreaElement);
   }
+  // 正在编辑时改了设置里的「阅读字号」:编辑框的高是按原来的字号量的,等样式换好再量一次,免得字变大后下半截被裁掉
+  watch(() => ui.readSize, () => {
+    if (editKey.value) void nextTick(autosizeAll);
+  });
   // 字段 textarea:回车不换行(拦截 Enter,保持「单行语义、多行显示」)。Shift+Enter 也拦——都是短字段。
   function onFieldKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') e.preventDefault();

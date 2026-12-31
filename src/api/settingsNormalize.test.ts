@@ -100,6 +100,18 @@ describe('渠道的温度与最大输出', () => {
   });
 });
 
+describe('界面偏好', () => {
+  it('阅读字号：旧设置没有这一项时是默认档，存的不是文字时也按默认档，其余界面偏好照旧', () => {
+    expect(normalizeApiSettings(null).ui.readSize).toBe('md');
+    expect(normalizeApiSettings({}).ui.readSize).toBe('md');
+    // 1.5.4 及更早存下的界面偏好：没有 readSize
+    const old = normalizeApiSettings({ ui: { theme: 'night', navPosition: 'bottom', showOrb: true, orbSize: 60 } });
+    expect(old.ui).toMatchObject({ theme: 'night', navPosition: 'bottom', showOrb: true, orbSize: 60, readSize: 'md' });
+    for (const size of ['xs', 'sm', 'md', 'lg', 'xl']) expect(normalizeApiSettings({ ui: { readSize: size } }).ui.readSize).toBe(size);
+    for (const bad of [null, 2, true, ['sm'], { size: 'sm' }]) expect(normalizeApiSettings({ ui: { readSize: bad } }).ui.readSize).toBe('md');
+  });
+});
+
 describe('载入旧存档', () => {
   it('旧存档里清空过的数值经 hydrate 回到有效值', async () => {
     vi.resetModules();

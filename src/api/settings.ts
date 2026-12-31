@@ -187,6 +187,8 @@ export interface VectorSettings {
 export interface UiPrefs {
   /** 主题名(合法值见 state/ui.ts 的 THEMES;这里只存字符串,避免 settings 反向依赖 ui) */
   theme: string;
+  /** 阅读字号:摘要、总结、局势、札记这类长文字的大小(合法值见 state/ui.ts 的 READ_SIZES;默认 md,和没有这一项时一样) */
+  readSize: string;
   /** 导航位置:top/bottom/auto */
   navPosition: string;
   /** 移动端:再点当前页导航按钮即关闭整窗。默认开;怕误触的用户可关。 */
@@ -605,6 +607,7 @@ function defaults(): ApiSettings {
     enabled: true,
     ui: {
       theme: 'day',
+      readSize: 'md',
       navPosition: 'auto',
       navTapClose: true,
       showTopBar: false,
@@ -736,6 +739,8 @@ function normalize(raw: unknown): ApiSettings {
   const ru = ((raw as Partial<ApiSettings>).ui ?? {}) as Partial<UiPrefs>;
   merged.ui = {
     theme: typeof ru.theme === 'string' ? ru.theme : d.ui.theme,
+    // 阅读字号:旧数据没有这一项时按默认档(显示和原来一样);档位认不认得由 state/ui.ts 判断
+    readSize: typeof ru.readSize === 'string' ? ru.readSize : d.ui.readSize,
     navPosition: typeof ru.navPosition === 'string' ? ru.navPosition : d.ui.navPosition,
     navTapClose: typeof ru.navTapClose === 'boolean' ? ru.navTapClose : d.ui.navTapClose,
     showTopBar: typeof ru.showTopBar === 'boolean' ? ru.showTopBar : d.ui.showTopBar,

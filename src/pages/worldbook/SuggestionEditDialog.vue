@@ -78,5 +78,5 @@ function submit(apply: boolean) {
 <style scoped>
 .wb-edit-target { margin: 0; font-size: 14px; color: var(--bbs-ink-soft); overflow-wrap: anywhere; }
 .wb-edit-content { min-height: 120px; max-height: 320px; overflow-y: auto; }
-.wb-edit-text { max-height: 220px; margin: 0 0 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 15px/1.85 var(--bbs-font-reading); color: var(--bbs-ink-soft); }
+.wb-edit-text { max-height: 220px; margin: 0 0 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 max(12px, 15px + var(--bbs-read-shift))/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); color: var(--bbs-ink-soft); }
 </style>

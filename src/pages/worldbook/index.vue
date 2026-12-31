@@ -531,7 +531,7 @@ const badgeClass = (kind: string) => (kind === 'replace' || kind === 'rewrite' ?
 .wb-record-detail > summary:focus-visible { outline: 2px solid var(--bbs-accent); outline-offset: 2px; border-radius: var(--bbs-radius-xs); }
 .wb-record-keys { margin: 4px 0 0; font-size: 13.5px; color: var(--bbs-ink-soft); }
 .wb-record-diff { display: grid; gap: 10px; margin-top: 8px; }
-.wb-record-text { max-height: 220px; margin: 0; padding: 12px 16px; overflow: auto; border-radius: var(--bbs-radius); background: var(--bbs-surface); white-space: pre-wrap; font: 400 15px/1.85 var(--bbs-font-reading); }
+.wb-record-text { max-height: 220px; margin: 0; padding: 12px 16px; overflow: auto; border-radius: var(--bbs-radius); background: var(--bbs-surface); white-space: pre-wrap; font: 400 max(12px, 15px + var(--bbs-read-shift))/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); }
 .wb-diff-label { display: block; font: 400 13px/1.7 var(--bbs-font-sans); color: var(--bbs-ink-muted); }
 .wb-part.is-same { color: var(--bbs-ink-soft); }
 .wb-part.is-removed { background: var(--bbs-danger-soft); color: var(--bbs-danger); text-decoration: line-through; text-decoration-thickness: 1px; }

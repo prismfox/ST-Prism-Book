@@ -109,10 +109,10 @@ const basis = computed(() => [floorsText(s.value.floors), s.value.kind === 'flag
 .wb-keys-label { margin-right: 6px; font-size: 13px; color: var(--bbs-ink-muted); }
 .wb-chip { padding: 0 10px; border-radius: var(--bbs-radius-pill); background: var(--bbs-tint); font-size: 13px; line-height: 1.9; color: var(--bbs-ink); overflow-wrap: anywhere; }
 .wb-chip.is-muted { color: var(--bbs-ink-soft); }
-.wb-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--bbs-read-2)/1.85 var(--bbs-font-reading); color: var(--bbs-ink); }
+.wb-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--bbs-read-2)/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); color: var(--bbs-ink); }
 .wb-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
 .wb-diff-col { min-width: 0; padding: 12px 16px 14px; border-radius: var(--bbs-radius); background: var(--bbs-surface); }
-.wb-diff-col .wb-text { max-height: 260px; margin: 2px 0 0; overflow: auto; font-size: 15px; }
+.wb-diff-col .wb-text { max-height: 260px; margin: 2px 0 0; overflow: auto; font-size: max(12px, 15px + var(--bbs-read-shift)); }
 .wb-diff-label { font-size: 13px; color: var(--bbs-ink-muted); }
 .wb-part.is-same { color: var(--bbs-ink-soft); }
 .wb-part.is-removed { background: var(--bbs-danger-soft); color: var(--bbs-danger); text-decoration: line-through; text-decoration-thickness: 1px; }

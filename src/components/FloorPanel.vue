@@ -296,7 +296,7 @@ function keepCurrentSummary() {
 </script>
 
 <template>
-  <div class="bbs-root bbs-fp" :data-theme="ui.theme" :data-tone="tone">
+  <div class="bbs-root bbs-fp" :data-theme="ui.theme" :data-tone="tone" :data-read-size="ui.readSize">
     <FloorCardShell v-model:expanded="expanded" :drawer-id="drawerId" caret :class="{ 'is-omit': omit }">
       <!-- 卡片头 = 锚点。首行「楼号 + 时间 + 标签」,次行摘要预览;展开后正文与可编辑的时间就在下方,两者都不再重复 -->
       <template #head>
@@ -491,8 +491,8 @@ function keepCurrentSummary() {
 .bbs-fp-chip.is-inherited { color: var(--bbs-ink-muted); }
 
 /* 正文：只读块与编辑框共用同一盒模型（消除切换跳动），两者字号、行高、内边距、边宽必须完全一致。
-   只读时没有底色，左右外扩让文字和上下对齐；停上去才亮，表示可以点开编辑 */
-.bbs-fp-text, .bbs-fp-textarea { display: block; width: calc(100% + 24px); margin: 0 -12px; padding: 6px 12px; border: .5px solid transparent; border-radius: 12px; background: transparent; font: 400 16px/1.85 var(--bbs-font-reading); letter-spacing: .01em; color: var(--bbs-ink); text-align: left; white-space: pre-wrap; word-break: break-word; }
+   只读时没有底色，左右外扩让文字和上下对齐；停上去才亮，表示可以点开编辑。字号、行距跟着设置里的「阅读字号」加减 */
+.bbs-fp-text, .bbs-fp-textarea { display: block; width: calc(100% + 24px); margin: 0 -12px; padding: 6px 12px; border: .5px solid transparent; border-radius: 12px; background: transparent; font: 400 max(12px, 16px + var(--bbs-read-shift))/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); letter-spacing: .01em; color: var(--bbs-ink); text-align: left; white-space: pre-wrap; word-break: break-word; }
 .bbs-fp-text.is-muted { font: 400 14px/1.75 var(--bbs-font-sans); letter-spacing: 0; color: var(--bbs-ink-muted); }
 .bbs-fp-text.is-btn { cursor: text; transition: background var(--bbs-dur) var(--bbs-ease); }
 .bbs-fp-text.is-btn:hover { background: var(--bbs-tint); }

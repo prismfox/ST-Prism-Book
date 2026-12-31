@@ -23,30 +23,17 @@ function afterThinking(text: string): string | null {
 }
 
 /**
- * s 是否整段就是一个 JSON 对象:第一个 { 配对的 } 正好是最后一个字符。按字符串和转义跟踪括号,不要求内容能解析
- * (引号、逗号写错的由后面的容错解析处理)。对象后面还跟着别的内容(另一个对象、文字)的不算。
+ * s 原样就是一个合法的 JSON 对象:以 { 开头、以 } 结尾,JSON.parse 直接读得出。
+ * 要靠后面的容错解析(换引号、去尾随逗号、补转义)才读得出的不算。
  */
-function isWholeObject(s: string): boolean {
+function isStrictObject(s: string): boolean {
   if (!s.startsWith('{') || !s.endsWith('}')) return false;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (c === '\\') escaped = true;
-      else if (c === '"') inString = false;
-      continue;
-    }
-    if (c === '"') inString = true;
-    else if (c === '{' || c === '[') depth++;
-    else if (c === '}' || c === ']') {
-      depth--;
-      if (depth < 0 || (depth === 0 && i < s.length - 1)) return false;
-    }
+  try {
+    JSON.parse(s);
+    return true;
+  } catch {
+    return false;
   }
-  return depth === 0 && !inString;
 }
 
 /**
@@ -59,12 +46,18 @@ function isWholeObject(s: string): boolean {
  *  2. 最后一个闭合标签后面的那段原文(「结果」),正好是照原来的步骤(afterThinking)处理后剩下的全部内容:
  *     结果里没有思考标签,结果前面也没有落在思考之外的文字。afterThinking 是按小写后的下标切原串的,
  *     前面有小写后会变长的字符(İ)时下标会偏,这种回复不认;
- *  3. 结果整段就是一个 JSON 对象;带 ``` 围栏时,必须是一对围栏正好包住整段(下面取围栏用的是同一条正则),
- *     别处出现围栏符的不认。
+ *  3. 结果原样就是一个合法的 JSON 对象(不靠容错解析);带 ``` 围栏时,必须是一对围栏正好包住整段
+ *     (下面取围栏用的是同一条正则),别处出现围栏符的不认。
  * 都成立时返回去掉末尾标签后应保留的长度,其余情况返回 -1、照旧处理。
  *
+ * 第 3 条为什么要求原样合法:闭合标签也可能写在结果自己的字符串里
+ * ({"note":"…</thinking>{","summary":"…"}</thinking>)。这时「最后一个闭合标签」其实是正文,它后面只是半截对象;
+ * 半截按括号数下来可以正好配平,补上转义引号还读得出,读出的是缺了前面字段的东西。半截不可能原样合法:
+ * 标签落在一个合法对象的字符串里时,从标签往后,整个对象和半截对每个引号的理解正好相反(一个算进字符串,
+ * 另一个算出字符串),对象在末尾收住时半截还停在字符串里。
+ *
  * 所以:这一步生效时,原来的步骤读不出结果(末尾的标签配不上任何开标签,它后面什么都没有);
- * 这一步不生效时,走的就是原来的步骤。读出的只会是「最后一个闭合标签和末尾标签之间的那个对象」。
+ * 这一步不生效时,走的就是原来的步骤。读出的只会是「最后一个闭合标签和末尾标签之间的那个对象」,原样解析,不经容错。
  * 导出给 replyAnatomy.ts 的同一套步骤用。
  */
 export function strayThinkCloseAt(s: string): number {
@@ -104,7 +97,7 @@ export function strayThinkCloseAt(s: string): number {
     if (!fence || fence.index !== 0 || fence[0].length !== result.length) return -1;
     body = fence[1].trim();
   }
-  return isWholeObject(body) ? end : -1;
+  return isStrictObject(body) ? end : -1;
 }
 
 /**

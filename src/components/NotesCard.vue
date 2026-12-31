@@ -180,7 +180,7 @@ async function removeNote() {
 </script>
 
 <template>
-  <div v-if="visible" class="bbs-root bbs-nc" :data-theme="ui.theme" :data-tone="tone">
+  <div v-if="visible" class="bbs-root bbs-nc" :data-theme="ui.theme" :data-tone="tone" :data-read-size="ui.readSize">
     <FloorCardShell v-model:expanded="expanded" :drawer-id="`bbs-nc-body-${floor}`" caret>
       <template #head>
         <span class="bbs-nc-row">
@@ -267,8 +267,8 @@ async function removeNote() {
 @keyframes bbs-nc-spin { to { transform: rotate(360deg); } }
 
 .bbs-nc-message { margin: 0 0 12px; font-size: 13.5px; }
-/* 札记全文：阅读字体，太长时在里面滚 */
-.bbs-nc-text { max-height: 360px; margin: 0 0 14px; overflow: auto; font: 400 15.5px/1.85 var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+/* 札记全文：阅读字体，太长时在里面滚；字号、行距跟着设置里的「阅读字号」加减 */
+.bbs-nc-text { max-height: 360px; margin: 0 0 14px; overflow: auto; font: 400 max(12px, 15.5px + var(--bbs-read-shift))/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); color: var(--bbs-ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .bbs-nc-draft { max-height: 240px; }
 /* 要拿主意的问题：一题一块面 */
 .bbs-nc-question { margin-top: 6px; padding: 14px 16px 16px; border-radius: 16px; background: var(--bbs-surface); }

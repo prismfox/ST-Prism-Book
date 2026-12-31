@@ -1,10 +1,10 @@
 <script setup lang="ts">
-/* 基本设置：主题、导航、入口按钮、楼层面板与屏幕悬浮球。 */
+/* 基本设置：主题、阅读字号、导航、入口按钮、楼层面板与屏幕悬浮球。 */
 import BrandMark from '@/components/BrandMark.vue';
 import Collapsible from '@/components/Collapsible.vue';
 import InfoTip from '@/components/InfoTip.vue';
 import SegmentedControl from '@/components/SegmentedControl.vue';
-import { ui, THEMES, ORB_SHAPES, type NavPosition } from '@/state/ui';
+import { ui, THEMES, ORB_SHAPES, READ_SIZES, type NavPosition } from '@/state/ui';
 import { uploadOrbImage } from '@/st/upload';
 import { toast } from '@/st/toast';
 import { ref, useId, watch } from 'vue';
@@ -56,6 +56,13 @@ const themeOptions = THEMES.map(t => ({ value: t.value, label: t.label, icon: t.
         <span class="bbs-field-label">主题</span>
       </div>
       <SegmentedControl v-model="ui.theme" :options="themeOptions" label="主题" />
+    </div>
+
+    <div class="bbs-field">
+      <div class="bbs-field-head">
+        <span class="bbs-field-label">阅读字号<InfoTip label="阅读字号" text="只改摘要、总结、局势、札记、世界书建议这些长文字的字号，行距跟着变；聊天里的楼层面板和札记卡片也一样。标题、按钮和标签不变。" /></span>
+      </div>
+      <SegmentedControl v-model="ui.readSize" :options="READ_SIZES" label="阅读字号" />
     </div>
 
     <div class="bbs-field">

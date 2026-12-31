@@ -64,7 +64,7 @@ describe('extractJsonObject with a stray closing tag after the result', () => {
     expect(extractJsonObject('核对</thinking>{"summary":"İstanbul"}</thinking>')).toEqual({ summary: 'İstanbul' });
   });
 
-  it('counts braces and quotes inside strings when deciding whether the object is whole', () => {
+  it('reads a result whose strings contain braces, brackets and escaped quotes', () => {
     const tricky = { summary: 'The confirmed facts.', note: 'a } and { inside, and a \\" quote ] too' };
     expect(extractJsonObject(`${record}</thinking>\n${JSON.stringify(tricky)}\n</thinking>`)).toEqual(tricky);
   });
@@ -129,6 +129,8 @@ describe('extractJsonObject with a stray closing tag after the result', () => {
     `${record}</thinking>{"a":1} \`\`\`json\n{"summary":"a draft"}\n\`\`\` {"b":2}</thinking>`,
     `${record}</thinking>\`\`\`json\n{"a":1}\n\`\`\`\n\`\`\`json\n{"summary":"a draft"}\n\`\`\`</thinking>`,
     '核对</thinking>{"a":"x"y"} ```json\n{"summary":"a draft"}\n``` {"b":"z}</thinking>',
+    // 结果不是对象:数组里套着一个对象,主流程会去读里面那个
+    '核对</thinking>[{"summary":"x"}]</thinking>',
     // 对象的字符串里有围栏:主流程会去读围栏里的东西,所以不认
     '核对</thinking>{"summary":"他写了 ```{}``` 然后走了"}</thinking>',
     '核对</thinking>{"summary":"示例 ```{“a”:1}``` 完"}</thinking>',
@@ -148,6 +150,19 @@ describe('extractJsonObject with a stray closing tag after the result', () => {
     expect(extractJsonObject(raw)).toBeNull();
   });
 
+  // 闭合标签写在结果自己的字符串里,结果后面又多写一个:「最后一个闭合标签」其实是正文,它后面只是半截对象。
+  // 半截按括号数下来可以正好配平,补上转义引号还读得出,读出的缺了前面的字段(1.5.4 会这样读)。
+  it.each([
+    '{"note":"</thinking>{","time":"第三天","summary":"她说\\"好。"}</thinking>',
+    '核对完毕</thinking>{"note":"</thinking>{","time":"第三天","summary":"她说\\"好。"}</thinking>',
+    '<thinking>核对完毕</thinking>{"note":"见上 </think> {","summary":"她说\\"好\\"。"}\n</think>',
+    '{"k":"</think>{","x":"\\""}</think>',
+    '```json\n{"k":"</think>```{","x":"\\""}\n```</think>',
+  ])('does not read the tail of a result whose own string contains a closing tag [%#]: %s', raw => {
+    expect(strayThinkCloseAt(raw.trim())).toBe(-1);
+    expect(extractJsonObject(raw)).toBeNull();
+  });
+
   // 结果本身没有问题,只是这一步保守起见不救,仍按 1.5.3 的办法处理(读不出、重试)
   it.each([
     // 核对里有小写后变长的字符
@@ -156,6 +171,10 @@ describe('extractJsonObject with a stray closing tag after the result', () => {
     '核对</thinking>{"summary":"写了 ``` 就走了"}</thinking>',
     // 末尾不是真的闭合标签:K 是开尔文符号(U+212A),别处的正则也不认它
     '核对</thinking>{"summary":"x"}</thin\u212A>',
+    // 结果要靠容错解析才读得出(没转义的引号、中文引号、尾随逗号):这一步只认原样合法的
+    '核对</thinking>{"summary":"他说"好"呀"}</thinking>',
+    '核对</thinking>{“summary”:“x”}</thinking>',
+    '核对</thinking>{"summary":"x",}</thinking>',
   ])('leaves these to the 1.5.3 behaviour [%#]: %s', raw => {
     expect(strayThinkCloseAt(raw.trim())).toBe(-1);
     expect(extractJsonObject(raw)).toBeNull();
@@ -188,7 +207,8 @@ describe('extractJsonObject with a stray closing tag after the result', () => {
  * 与 1.5.3 的读法对拍。下面是 1.5.3 里 extractJsonObject 去思考标签的那几步(原样抄下,只为对照):
  *  - 1.5.3 读得出的,现在读出的结果必须相同;
  *  - 1.5.3 读不出、现在读得出的,只能是这一种:回复以闭合标签结尾,去掉以后思考块都已收尾,
- *    最后一个闭合标签后面的原文里没有思考标签、整段是一个对象(可带一对围栏),读出的就是它。
+ *    最后一个闭合标签后面的原文里没有思考标签、原样就是一个合法的 JSON 对象(可带一对围栏),读出的就是它;
+ *    而且没有哪个合法的对象从更前面一直写到这里、把那个闭合标签包在自己的字符串里。
  */
 describe('extractJsonObject against the 1.5.3 reading', () => {
   const before153 = (raw: string): unknown => {
@@ -212,7 +232,9 @@ describe('extractJsonObject against the 1.5.3 reading', () => {
   };
   const parts = ['<think>', '</think>', '<thinking>', '</thinking>', '<THINKING a="1">', '</Thinking>', '```json\n', '```', '\n', ' ', '{', '}', '"summary"', ':', '"x"', ',', '"',
     '{"summary":"x"}', '{"summary":"y"}', '{"a":1}', 'audit text', '核对', 'İ', '{"summary":"has </thinking> inside"}', '{"summary":"x",}', '[', ']',
-    '{"a":"他说"好"}', '{“a”:“x{”}', '{"summary":"写了 ```{}``` 走了"}', '又及 "}', '再看 }', '{"summary":"说到 <think> 这个词"}'];
+    '{"a":"他说"好"}', '{“a”:“x{”}', '{"summary":"写了 ```{}``` 走了"}', '又及 "}', '再看 }', '{"summary":"说到 <think> 这个词"}',
+    // 闭合标签写在对象自己的字符串里,后半截按括号数正好配平
+    '{"note":"</thinking>{","summary":"她说\\"好"}', '{"k":"</think>{","x":"\\""}', '{"k":"</think>{"', ',"x":"\\""}'];
   const results = ['{"summary":"x"}', '\n{"summary":"y"}\n', '```json\n{"summary":"x"}\n```', '{"a":"他说"好"呀"}', '{"summary":"写了 ```{}``` 走了"}', '{“a”:“x{”}'];
   const ends = ['</thinking>', '</think>', '</thinking>\n</thinking>', ' </THINKING> ', '</thinking>', ''];
 
@@ -241,7 +263,15 @@ describe('extractJsonObject against the 1.5.3 reading', () => {
         expect([depth, from >= 0, /<\/?think/i.test(between)], JSON.stringify(raw)).toEqual([0, true, false]);
         expect(/^(?:```(?:json)?\s*)?\{[\s\S]*\}(?:\s*```)?$/i.test(between), JSON.stringify(raw)).toBe(true);
         expect((between.match(/```/g) ?? []).length === 0 || (between.startsWith('```') && between.endsWith('```') && (between.match(/```/g) ?? []).length === 2), JSON.stringify(raw)).toBe(true);
-        expect(now, JSON.stringify(raw)).toEqual(extractJsonObject(between));
+        // 去掉那一对围栏以后,原样就是合法的 JSON,读出的就是它(不经容错解析)
+        const inner = between.startsWith('```') ? between.replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim() : between;
+        let strict: unknown;
+        expect(() => { strict = JSON.parse(inner); }, JSON.stringify(raw)).not.toThrow();
+        expect(now, JSON.stringify(raw)).toEqual(strict);
+        // 没有哪个合法的对象从更前面一直写到结果末尾、把最后一个闭合标签包在自己的字符串里
+        for (let open = head.indexOf('{'); open !== -1 && open < from; open = head.indexOf('{', open + 1)) {
+          expect(() => JSON.parse(head.slice(open)), JSON.stringify(raw)).toThrow();
+        }
       }
       const was = before153(raw);
       if (was === undefined) continue; // 去掉标签后还剩标签的怪样本,1.5.3 的后几步没法单独对照

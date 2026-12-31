@@ -41,11 +41,31 @@ export const THEMES: ThemeDef[] = [
   { value: 'st', label: '跟随ST', icon: 'plug', tone: 'host' },
 ];
 
+/**
+ * 阅读字号：摘要、总结、局势、札记、世界书建议这类长文字的大小，共五档，md 是默认（和没有这一项时一样）。
+ * 每一档加减多少写在 theme.css 的 .bbs-root[data-read-size='…']，这里只管有哪几档和叫什么。
+ * 挂 .bbs-root 的地方都要写 :data-read-size，否则那一处的长文字不跟着变。
+ */
+export type ReadSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+export const DEFAULT_READ_SIZE: ReadSize = 'md';
+export const READ_SIZES: { value: ReadSize; label: string }[] = [
+  { value: 'xs', label: '小' },
+  { value: 'sm', label: '较小' },
+  { value: 'md', label: '默认' },
+  { value: 'lg', label: '较大' },
+  { value: 'xl', label: '大' },
+];
+function validReadSize(s: string): ReadSize {
+  return READ_SIZES.some(x => x.value === s) ? (s as ReadSize) : DEFAULT_READ_SIZE;
+}
+
 interface UiState {
   open: boolean;
   /** 当前分页 id,对应 registry 里的 key */
   activePage: string;
   theme: ThemeName;
+  /** 阅读字号(默认 md) */
+  readSize: ReadSize;
   navPosition: NavPosition;
   /** 移动端:再点当前页导航按钮即关窗(默认开,怕误触可关) */
   navTapClose: boolean;
@@ -107,6 +127,7 @@ export const ui = reactive<UiState>({
   open: false,
   activePage: loadActivePage(),
   theme: validTheme(apiSettings.ui.theme),
+  readSize: validReadSize(apiSettings.ui.readSize),
   navPosition: validNav(apiSettings.ui.navPosition),
   navTapClose: apiSettings.ui.navTapClose,
   showTopBar: apiSettings.ui.showTopBar,
@@ -135,6 +156,7 @@ watch(() => ui.theme === 'st', followStTheme, { immediate: true });
  */
 export function syncUiFromSettings(): void {
   ui.theme = validTheme(apiSettings.ui.theme);
+  ui.readSize = validReadSize(apiSettings.ui.readSize);
   ui.navPosition = validNav(apiSettings.ui.navPosition);
   ui.navTapClose = apiSettings.ui.navTapClose;
   ui.showTopBar = apiSettings.ui.showTopBar;
@@ -158,6 +180,7 @@ watch(() => apiSettings.ui, syncUiFromSettings);
 watch(
   () => [
     ui.theme,
+    ui.readSize,
     ui.navPosition,
     ui.navTapClose,
     ui.showTopBar,
@@ -172,6 +195,7 @@ watch(
   ],
   () => {
     apiSettings.ui.theme = ui.theme;
+    apiSettings.ui.readSize = ui.readSize;
     apiSettings.ui.navPosition = ui.navPosition;
     apiSettings.ui.navTapClose = ui.navTapClose;
     apiSettings.ui.showTopBar = ui.showTopBar;

@@ -149,7 +149,8 @@ defineExpose({ open });
 /* 编辑已被总结收纳的节点时的提醒 */
 .bbs-nested-hint { margin: 0; color: var(--bbs-ink-soft); }
 .bbs-related-summary { border-top: .5px solid var(--bbs-line); }
-.bbs-modal-textarea { min-height: 140px; font: 400 16px/1.85 var(--bbs-font-reading); }
+/* 和摘要页的正文一样用阅读字体，字号、行距跟着设置里的「阅读字号」加减 */
+.bbs-modal-textarea { min-height: 140px; font: 400 max(12px, 16px + var(--bbs-read-shift))/calc(1.85 + var(--bbs-read-lh-shift)) var(--bbs-font-reading); }
 /* 编辑框下的字数：右对齐、贴着输入框（抵掉弹窗的间隔），只是提示，不变色 */
 .bbs-modal .bbs-edit-count { margin: -10px 0 0; font-variant-numeric: tabular-nums; text-align: right; }
 @media (max-width: 640px) { .bbs-time-pair { flex-direction: column; } .bbs-time-col { width: 100%; } }

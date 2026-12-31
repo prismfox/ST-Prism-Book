@@ -128,7 +128,7 @@ const windowStyle = computed(() => {
 </script>
 
 <template>
-  <div class="bbs-root" :class="{ 'is-switching': switching }" :data-theme="ui.theme" :data-tone="tone">
+  <div class="bbs-root" :class="{ 'is-switching': switching }" :data-theme="ui.theme" :data-tone="tone" :data-read-size="ui.readSize">
     <!-- 弹窗 Teleport 宿主:.bbs-root 直接子级,在 .bbs-body 滚动容器之外。
          各页弹窗 Teleport 到此,避开 iOS「可滚动祖先内 fixed 后代定位错乱」(详见 state/ui.ts)。 -->
     <div ref="modalHost"></div>
